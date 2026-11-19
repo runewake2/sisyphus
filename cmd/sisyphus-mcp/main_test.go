@@ -727,8 +727,8 @@ func TestEveryToolHasATitleAndAnnotations(t *testing.T) {
 			t.Errorf("%s has no title or no annotations", tool.Name)
 			continue
 		}
-		if tool.Annotations.OpenWorldHint == nil || *tool.Annotations.OpenWorldHint {
-			t.Errorf("%s: the tools act only on the repo", tool.Name)
+		if runsCommands := tool.Name == "sisyphus_run_checks"; tool.Annotations.OpenWorldHint == nil || *tool.Annotations.OpenWorldHint != runsCommands {
+			t.Errorf("%s: only sisyphus_run_checks acts outside the files of the repo", tool.Name)
 		}
 		if !tool.Annotations.ReadOnlyHint && tool.Annotations.DestructiveHint == nil {
 			t.Errorf("%s changes files but has no destructiveHint", tool.Name)
@@ -827,5 +827,42 @@ func TestListToolFiltersOnMetadata(t *testing.T) {
 	}
 	if !strings.Contains(anyValue, "fix-login-bug") || strings.Contains(anyValue, "add-dark-mode") {
 		t.Errorf("search: got %s", anyValue)
+	}
+}
+
+func TestRunChecksRunsOnlyWithExecute(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the checks are shell commands")
+	}
+	session := connectedSession(t)
+	dir := t.TempDir()
+	callTool(t, session, "sisyphus_init", map[string]any{"dir": dir})
+	callTool(t, session, "sisyphus_new", map[string]any{"dir": dir, "name": "fix-login-bug"})
+	callTool(t, session, "sisyphus_edit", map[string]any{
+		"dir": dir, "name": "fix-login-bug", "section": "acceptance criteria",
+		"text": "- [ ] The check runs.\n  check: `touch ran`\n- [ ] It fails.\n  check: `false`",
+	})
+
+	listed := callTool(t, session, "sisyphus_run_checks", map[string]any{"dir": dir, "name": "fix-login-bug"})
+	if _, err := os.Stat(filepath.Join(dir, "ran")); err == nil {
+		t.Fatal("the check ran without execute")
+	}
+	if !strings.Contains(listed, `"status": "not-run"`) {
+		t.Errorf("got %s", listed)
+	}
+
+	ran := callTool(t, session, "sisyphus_run_checks", map[string]any{"dir": dir, "name": "fix-login-bug", "execute": true})
+	if _, err := os.Stat(filepath.Join(dir, "ran")); err != nil {
+		t.Errorf("the check did not run: %s", ran)
+	}
+	if !strings.Contains(ran, `"passed": 1`) || !strings.Contains(ran, `"failed": 1`) {
+		t.Errorf("a failed check must be a result, not an error: %s", ran)
+	}
+	content, err := os.ReadFile(filepath.Join(dir, "issues", "open", "fix-login-bug.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), "- [x] The check runs.") {
+		t.Errorf("the checkbox did not change:\n%s", content)
 	}
 }

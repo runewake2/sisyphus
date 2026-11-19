@@ -15,7 +15,7 @@ var commandGroups = []struct {
 	{"change", "Create and change issues:", []string{"new", "start", "update", "close", "abandon", "edit", "rename"}},
 	{"find", "Read and find issues:", []string{"show", "list", "search", "graph", "claims"}},
 	{"relate", "Relate issues:", []string{"parent", "depends-on", "remote"}},
-	{"check", "Check names and links:", []string{"slug", "resolve", "links", "lint"}},
+	{"check", "Check issues, names, and links:", []string{"run-checks", "slug", "resolve", "links", "lint"}},
 	{"setup", "Set up:", []string{"init", "completion", "help"}},
 }
 
@@ -113,6 +113,11 @@ var commandExamples = map[string][]string{
 	"lint": {
 		`sisyphus lint`,
 		`sisyphus lint --json | jq -r '.problems[].file' | sort -u`,
+	},
+	"run-checks": {
+		`sisyphus run-checks fix-login-bug --list   # print the checks, and run nothing`,
+		`sisyphus run-checks fix-login-bug --dir ../workspaces/fix-login-bug`,
+		`sisyphus run-checks fix-login-bug --dry-run --json | jq -r '.checks[] | select(.status != "pass") | .command'`,
 	},
 	"init": {
 		`sisyphus init`,

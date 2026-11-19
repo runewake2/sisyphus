@@ -8,7 +8,7 @@ import (
 )
 
 // lintProblem is one problem that sisyphus lint found: the file (relative to the repo root), the
-// line for a wikilink problem, and what is wrong.
+// line for a wikilink or check: line problem, and what is wrong.
 type lintProblem struct {
 	File    string `json:"file"`
 	Line    int    `json:"line,omitempty"`
@@ -32,7 +32,8 @@ type lintResult struct {
 // lintRepo checks every issue and every Markdown file of the repo, and never writes. For each
 // issue: the file can be read, its frontmatter has a valid shape and valid values (issueProblems),
 // its full name is in one state directory only, its tags have no spaces, its parent exists with no
-// cycle above it, and each depends-on issue exists with no cycle. For each Markdown file: every
+// cycle above it, each depends-on issue exists with no cycle, and each check: line of its criteria
+// is valid (parseCriteria). For each Markdown file: every
 // wikilink resolves to one file, and to an existing heading when it names one.
 func lintRepo(root string) lintResult {
 	x := loadIndex(root)
@@ -56,6 +57,10 @@ func lintRepo(root string) lintResult {
 		}
 		for _, problem := range issueProblems(issue, doc) {
 			add(file, 0, "%s", problem)
+		}
+		_, criteriaProblems := parseCriteria(doc.body)
+		for _, p := range criteriaProblems {
+			add(file, fileLine(doc, p.line), "%s", p.problem)
 		}
 		if copies := x.exactOf(issue.name); len(copies) > 1 && copies[0].path == issue.path {
 			var paths []string

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -18,8 +19,8 @@ import (
 // field, a section, or a close; the other tools only add. An idempotent tool gives the same result
 // when it is called again with the same arguments.
 type toolBehavior struct {
-	title                             string
-	readOnly, destructive, idempotent bool
+	title                                        string
+	readOnly, destructive, idempotent, openWorld bool
 }
 
 var toolBehaviors = map[string]toolBehavior{
@@ -43,10 +44,12 @@ var toolBehaviors = map[string]toolBehavior{
 	"sisyphus_depends_on": {title: "Change the dependencies of an issue", destructive: true, idempotent: true},
 	"sisyphus_remote":     {title: "Set the remote of an issue", destructive: true, idempotent: true},
 	"sisyphus_init":       {title: "Set up issue tracking", destructive: true, idempotent: true}, // force replaces the template
+	"sisyphus_run_checks": {title: "Run the checks of an issue", destructive: true, openWorld: true},
 }
 
-// closedWorld is the OpenWorldHint of every tool: the tools act only on the files of the repo.
-var closedWorld = false
+// openWorld and closedWorld are the values of OpenWorldHint. Only a tool that runs the commands of an
+// issue acts outside the files of the repo.
+var openWorld, closedWorld = true, false
 
 // addTool adds a tool to server. Without o.allowDir, its input schema has no dir argument: small
 // models fill an optional dir with words of its description, and the call fails
@@ -62,6 +65,9 @@ func addTool[In any](server *mcp.Server, o serverOptions, tool *mcp.Tool, handle
 		ReadOnlyHint:   behavior.readOnly,
 		IdempotentHint: behavior.idempotent,
 		OpenWorldHint:  &closedWorld,
+	}
+	if behavior.openWorld {
+		tool.Annotations.OpenWorldHint = &openWorld
 	}
 	if !behavior.readOnly {
 		tool.Annotations.DestructiveHint = &behavior.destructive
@@ -225,6 +231,14 @@ func registerTools(server *mcp.Server, o serverOptions) {
 			"and values, state matches the directory, one state directory per issue, tags without spaces, " +
 			"parent and depends-on issues exist with no cycles, and every wikilink resolves.",
 	}, lintHandler)
+	addTool(server, o, &mcp.Tool{
+		Name: "sisyphus_run_checks",
+		Description: "Run the check command of each acceptance criterion of a sisyphus issue, and set each checkbox to the " +
+			"result: [x] for exit code 0, [ ] for a failure. A check is a line \"check: `<command>`\" indented below " +
+			"its criterion. Without execute true, it only lists the checks and runs nothing. Returns JSON: passed, " +
+			"failed, manual (criteria without a check), and each check with its status (pass, fail, timeout, or " +
+			"not-run) and the end of the output of a failure.",
+	}, runChecksHandler)
 	addTool(server, o, &mcp.Tool{
 		Name:        "sisyphus_init",
 		Description: "Set up issue tracking (issues/TEMPLATE.md and the open/in-progress/closed directories) in a repo.",
@@ -634,4 +648,30 @@ func initHandler(ctx context.Context, _ *mcp.CallToolRequest, in initArgs) (*mcp
 	args = appendBoolFlag(args, "--force", in.Force)
 	args = appendBoolFlag(args, "--nested", in.Nested)
 	return sisyphusResult(ctx, in.Dir, args...)
+}
+
+type runChecksArgs struct {
+	Dir      string `json:"dir,omitempty" jsonschema:"Leave this out. Only to act on another repo than the one of the server: the absolute path of a directory in that repo."`
+	Name     string `json:"name" jsonschema:"The exact name of an existing issue, as sisyphus_list or sisyphus_search returns it, for example fix-login-bug. Do not guess a name: search for the issue first."`
+	Execute  bool   `json:"execute,omitempty" jsonschema:"Run the checks. Without it, the tool only lists them. Read the commands first in an issue that you did not write."`
+	CheckDir string `json:"checkDir,omitempty" jsonschema:"The absolute path of the directory to run the checks in, for example your workspace. Default: the check-dir metadata of the issue, else the repo root."`
+	DryRun   bool   `json:"dryRun,omitempty" jsonschema:"Run the checks and change no checkbox."`
+	Timeout  string `json:"timeout,omitempty" jsonschema:"The time limit of one check, as a Go duration such as 10m. Default: 5m."`
+}
+
+// runChecksLimit is the time limit of one call of sisyphus_run_checks, for all of its checks.
+const runChecksLimit = time.Hour
+
+func runChecksHandler(ctx context.Context, _ *mcp.CallToolRequest, in runChecksArgs) (*mcp.CallToolResult, any, error) {
+	args := []string{"run-checks", "--json"}
+	args = appendBoolFlag(args, "--list", !in.Execute)
+	args = appendBoolFlag(args, "--dry-run", in.Execute && in.DryRun)
+	args = appendFlag(args, "--dir", in.CheckDir)
+	args = appendFlag(args, "--timeout", in.Timeout)
+	args = appendPositionals(args, in.Name)
+	out, err := reportOf(execSisyphusWithin(ctx, max(timeout(), runChecksLimit), true, in.Dir, args...))
+	if err != nil {
+		return nil, nil, err
+	}
+	return withStructuredContent(textResult(out))
 }

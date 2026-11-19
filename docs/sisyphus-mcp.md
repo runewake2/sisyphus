@@ -95,7 +95,8 @@ sisyphus tracks the issues of this repo as Markdown files in issues/. Work on on
 3. Claim it with sisyphus_start and your owner name. If the start fails because another owner or workspace has the issue, select another issue. Do not use take unless a human tells you to.
 4. Record progress with sisyphus_edit, section notes, and append true.
 5. For work that you find but that is out of scope, create an issue with sisyphus_new and deferredFrom.
-6. When the work is complete, use sisyphus_close with a message that tells what was done, or sisyphus_abandon with a message that tells why the work stopped. Then run sisyphus_lint.
+6. Give each acceptance criterion that a command can decide a check line (check: and the command in backticks). Run them with sisyphus_run_checks and execute true.
+7. When the work is complete, use sisyphus_close with a message that tells what was done, or sisyphus_abandon with a message that tells why the work stopped. Then run sisyphus_lint.
 
 Read the warnings at the end of each result. Lists, for example tags and dependsOn, are comma-separated strings.
 ```
@@ -127,11 +128,14 @@ With `--allow-dir`, they end with "Leave dir out unless the user names another r
 | `sisyphus_resolve` | [[sisyphus-resolve]] | text |
 | `sisyphus_links` | [[sisyphus-links]] | JSON |
 | `sisyphus_lint` | [[sisyphus-lint]] | JSON (problems are a result, not an error) |
+| `sisyphus_run_checks` | [[sisyphus-run-checks]] | JSON (a failed check is a result, not an error; without `execute: true`, only the list of checks) |
 
 `sisyphus_close` and `sisyphus_abandon` need `message`, the text of the Resolution section, so that
 the issue tells what happened. `sisyphus_edit` always needs `section` and `text`, and an empty `section`
 is an error: `edit` with only a name opens an editor, which is for people at a terminal, as is
-[[sisyphus-completion]].
+[[sisyphus-completion]]. `sisyphus_run_checks` runs the commands of an issue only with `execute:
+true`, and gives `checkDir` to the command as `--dir`. In a repo whose issues and code are in
+different places, give the absolute path of the code as `checkDir`.
 
 Each tool's arguments mirror the command's arguments and flags, in camelCase (for example
 `dependsOn`, `deferredFrom`, `blockingIssue`). A list, such as `tags` or `dependsOn`, is one
@@ -147,10 +151,11 @@ without a prompt:
 |---|---|
 | Read-only | `sisyphus_show`, `sisyphus_list`, `sisyphus_search`, `sisyphus_graph`, `sisyphus_slug`, `sisyphus_resolve`, `sisyphus_links`, `sisyphus_lint` |
 | Only adds | `sisyphus_new`, `sisyphus_start`, `sisyphus_claims` (`prune` removes only stale claims) |
-| Can replace or remove | `sisyphus_update`, `sisyphus_edit`, `sisyphus_rename`, `sisyphus_close`, `sisyphus_abandon`, `sisyphus_parent`, `sisyphus_depends_on`, `sisyphus_remote`, `sisyphus_init` (`force` replaces the template) |
-| Not idempotent | `sisyphus_new` (a second call makes a second issue), `sisyphus_edit` (`append` adds again), `sisyphus_rename` (a second call fails) |
+| Can replace or remove | `sisyphus_update`, `sisyphus_edit`, `sisyphus_rename`, `sisyphus_close`, `sisyphus_abandon`, `sisyphus_parent`, `sisyphus_depends_on`, `sisyphus_remote`, `sisyphus_init` (`force` replaces the template), `sisyphus_run_checks` (it clears the checkbox of a check that fails) |
+| Not idempotent | `sisyphus_new` (a second call makes a second issue), `sisyphus_edit` (`append` adds again), `sisyphus_rename` (a second call fails), `sisyphus_run_checks` (a check can give another result) |
 
-No tool acts outside the repo (`openWorldHint: false`).
+Only `sisyphus_run_checks` acts outside the repo (`openWorldHint: true`): it runs the commands of an
+issue. The other tools have `openWorldHint: false`.
 
 ## Results
 
@@ -166,7 +171,10 @@ No tool acts outside the repo (`openWorldHint: false`).
   what to change, so the agent can correct the call.
 - **Time limit**: each run of `sisyphus` stops after 60 seconds, with an error that tells the limit.
   A command takes much less; a longer run waits for something, for example a lock. Set
-  `SISYPHUS_MCP_TIMEOUT` in the `env` of the server to change it, for example to `2m`.
+  `SISYPHUS_MCP_TIMEOUT` in the `env` of the server to change it, for example to `2m`. A call of
+  `sisyphus_run_checks` stops after one hour, or after `SISYPHUS_MCP_TIMEOUT` when it is longer;
+  its `timeout` argument limits each check. At the limit it gets an interrupt, which stops the
+  check that runs, and a kill 5 seconds later.
 - **Cancel**: when the client cancels a call, sisyphus-mcp stops the `sisyphus` run of the call. A
   change that the run made before it stopped stays.
 - **Invalid arguments**: an argument of the wrong type, for example a JSON array for `dependsOn`, is

@@ -84,6 +84,7 @@ func newRootCommand(defaultFindRoot func() (string, error)) *cobra.Command {
 		resolveCommand(findRoot),
 		linksCommand(findRoot),
 		lintCommand(findRoot),
+		runChecksCommand(findRoot),
 		initCommand(&directory),
 		completionCommand(),
 	)
@@ -831,7 +832,9 @@ func lintCommand(findRoot func() (string, error)) *cobra.Command {
 			"and each value that opens a quote, [, or { closes it; state matches the state directory; " +
 			"priority, effort, and resolution are valid; the full name is in one state directory only; no " +
 			"tag has a space; the parent exists and has no cycle above it; and each depends-on issue exists, " +
-			"is not the issue itself, and makes no cycle. For each Markdown file in the repo: every wikilink " +
+			"is not the issue itself, and makes no cycle; and each check: line of the Acceptance criteria is " +
+			"indented below one checkbox item and holds one command in backticks. For each Markdown file in " +
+			"the repo: every wikilink " +
 			"is ok, not missing, ambiguous, missing-heading, or an alias in a table row.\n\n" +
 			"Each problem is one line, \"<file>[:<line>]: <problem>\", and the exit code is 1. With no " +
 			"problem, one summary line and exit code 0.",

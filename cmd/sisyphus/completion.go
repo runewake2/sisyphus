@@ -101,6 +101,7 @@ var commandArguments = map[string][]argumentKind{
 	"rename":     {anyIssue},
 	"show":       {anyIssue},
 	"graph":      {anyIssue},
+	"run-checks": {anyIssue},
 }
 
 // filterCommands are the commands whose --state and --priority take a comma-separated list.

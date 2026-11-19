@@ -58,7 +58,8 @@ const instructions = `sisyphus tracks the issues of this repo as Markdown files 
 3. Claim it with sisyphus_start and your owner name. If the start fails because another owner or workspace has the issue, select another issue. Do not use take unless a human tells you to.
 4. Record progress with sisyphus_edit, section notes, and append true.
 5. For work that you find but that is out of scope, create an issue with sisyphus_new and deferredFrom.
-6. When the work is complete, use sisyphus_close with a message that tells what was done, or sisyphus_abandon with a message that tells why the work stopped. Then run sisyphus_lint.
+6. Give each acceptance criterion that a command can decide a check line (check: and the command in backticks). Run them with sisyphus_run_checks and execute true.
+7. When the work is complete, use sisyphus_close with a message that tells what was done, or sisyphus_abandon with a message that tells why the work stopped. Then run sisyphus_lint.
 
 Read the warnings at the end of each result. Lists, for example tags and dependsOn, are comma-separated strings.`
 
@@ -87,12 +88,18 @@ var errNotInstalled = errors.New("sisyphus is not installed or not on PATH. Inst
 // working directory), and returns its trimmed stdout and stderr. A failed run gives sisyphus's own
 // stderr message as the error, the same message a human running the command would see.
 func execSisyphus(ctx context.Context, dir string, args ...string) (stdout, stderr string, err error) {
+	return execSisyphusWithin(ctx, timeout(), false, dir, args...)
+}
+
+// execSisyphusWithin is execSisyphus with a time limit. With interrupt, sisyphus gets an interrupt at
+// the limit or at a cancel, and a kill 5 seconds later. run-checks needs the interrupt to stop the
+// process groups of its checks; a kill would leave them running.
+func execSisyphusWithin(ctx context.Context, limit time.Duration, interrupt bool, dir string, args ...string) (stdout, stderr string, err error) {
 	path, err := exec.LookPath("sisyphus")
 	if err != nil {
 		return "", "", errNotInstalled
 	}
 	mismatch := versionMismatch(path)
-	limit := timeout()
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, args...)
@@ -101,6 +108,10 @@ func execSisyphus(ctx context.Context, dir string, args ...string) (stdout, stde
 	}
 	// A child of sisyphus, for example git, can keep the pipes open after sisyphus stops.
 	cmd.WaitDelay = time.Second
+	if interrupt {
+		cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+		cmd.WaitDelay = 5 * time.Second
+	}
 	cmd.Dir = dir
 	var out, errOut bytes.Buffer
 	cmd.Stdout = &out
@@ -185,7 +196,11 @@ func timeout() time.Duration {
 // it finds any, such as lint. A run that wrote to stdout is a result, even with exit code 1; only a
 // run that wrote nothing to stdout is an error.
 func runSisyphusReport(ctx context.Context, dir string, args ...string) (string, error) {
-	stdout, _, err := execSisyphus(ctx, dir, args...)
+	return reportOf(execSisyphus(ctx, dir, args...))
+}
+
+// reportOf gives the result of runSisyphusReport for the output of a sisyphus run.
+func reportOf(stdout, _ string, err error) (string, error) {
 	if err != nil && stdout == "" {
 		return "", err
 	}

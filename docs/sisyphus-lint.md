@@ -31,6 +31,9 @@ subdirectories:
   issue.
 - Each `depends-on` entry names one existing issue that is not the issue itself, and the
   dependencies do not come back to the issue.
+- Each `check:` line of the Acceptance criteria section is indented below a checkbox item, is the
+  only check of that item, and holds exactly one command in backticks (see [[issue-format#Checks]]).
+  The problem has the line of the file.
 
 A cycle of parents or of dependencies is reported once, on the file of its first issue in sort order,
 as the issues in order: `its dependencies form a cycle: a → b → c → a`.
@@ -59,7 +62,7 @@ With no problem, one line on stdout, for example `62 issues and 148 Markdown fil
 and exit code 0.
 
 With `--json`, one object: `issues` and `documents` (the counts), and `problems`, a list of objects
-with `file`, `line` (only for a link), and `problem`. The exit code is the same as without
+with `file`, `line` (only for a link or a `check:` line), and `problem`. The exit code is the same as without
 `--json`.
 
 ## Examples

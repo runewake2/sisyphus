@@ -124,7 +124,7 @@ on it can start now (`sisyphus list --ready`).
 | `# <Title>` | The title as a heading. | `new` writes the title in place of `<Title>`. |
 | Summary | What must change, and why, in one or two sentences. | |
 | Context | The background that someone needs to start the work. | `new --context` fills it. |
-| Acceptance criteria | The conditions that must be true before the issue is complete. | |
+| Acceptance criteria | The conditions that must be true before the issue is complete. | [[sisyphus-run-checks]] runs the checks of its items (see [[#Checks]]). |
 | Out of scope | Related work that the issue does not include. | |
 | Notes | Progress, findings, and open questions while the work continues. | |
 | Resolution | Completed: what was done. Abandoned: why the work stopped. | `close -m`, `abandon -m`, and `update --message` fill it. `update ... closed` warns while it holds only template text. |
@@ -132,6 +132,27 @@ on it can start now (`sisyphus list --ready`).
 Text in `<...>` on its own is template text. [[sisyphus-show]] hides a section that holds only
 template text, and [[sisyphus-edit]] `--append` replaces it. Change any section with
 [[sisyphus-edit]], or open the file in your editor with `sisyphus edit <name>`.
+
+## Checks
+
+An item of the Acceptance criteria section can have a check: a shell command that exits with 0
+when the condition is true. Put it on its own line, indented below the item, as `check: ` and the
+command in backticks:
+
+```markdown
+- [ ] The CLI builds, and its tests pass.
+  check: `go test ./...`
+- [ ] The command has a docs page.
+  check: `test -f docs/sisyphus-run-checks.md`
+- [ ] A user can log in once after a password reset, with no loop.
+```
+
+[[sisyphus-run-checks]] runs each check and sets its checkbox to the result. The third item has no
+check, so a person or an agent checks it. A command that holds a backtick goes in a longer run of
+backticks, as in Markdown: ``` check: `` grep -q '`' help.txt `` ```. An item has one check at most.
+Write a check that a later run can repeat, and that changes nothing that the work needs. Prefer
+criteria that a command can decide: a check costs nothing to verify again, and a criterion in prose
+costs a reader each time.
 
 ## What sisyphus checks
 
@@ -145,6 +166,8 @@ hand edit makes:
 - `parent` and each `depends-on` entry name one existing issue, with no cycle.
 - A closed issue is not moved back without `--reopen`. A new name is valid and not in use.
 - Every wikilink in the repo resolves.
+- Each `check:` line of the Acceptance criteria is indented below one checkbox item, and holds one
+  command in backticks.
 
 The rest is a convention that sisyphus does not check, for example: an open issue has no owner, an
 approver accepts the close, and the Resolution section is complete. `update` warns about some of

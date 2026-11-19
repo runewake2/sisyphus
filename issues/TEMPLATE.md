@@ -36,7 +36,9 @@ Link to design docs and other issues with wikilinks, for example `[[widget-sched
 
 ## Acceptance criteria
 
-<Each item is one condition that must be true before the issue is complete.>
+<Each item is one condition that must be true before the issue is complete.
+When a command can verify an item, add a line "check: `<command>`" below the item, indented.
+sisyphus run-checks runs the command and ticks the item when the command exits with 0.>
 
 - [ ] <Condition>
 

@@ -54,7 +54,24 @@ warnings.
    sisyphus new --title "<title>" --deferred-from <name>
    ```
 
-6. When the work is complete, close the issue and tell what was done. If the work stops, abandon
+   Write acceptance criteria that a command can decide, and put the command on a check line
+   below each item (see [[issue-format#Checks]]):
+
+   ```markdown
+   - [ ] The parser rejects a tab in a name.
+     check: `go test -count=1 -run TestParserRejectsATab ./parser/`
+   ```
+
+   Keep an item without a check only when no command can decide it.
+
+6. When the issue has `check:` lines in its Acceptance criteria, run them. They tick the criteria
+   that pass, and cost no tokens:
+
+   ```sh
+   sisyphus run-checks <name> --dir <your workspace>
+   ```
+
+7. When the work is complete, close the issue and tell what was done. If the work stops, abandon
    it and tell why:
 
    ```sh
@@ -62,7 +79,7 @@ warnings.
    sisyphus abandon <name> -m "<why the work stopped>"
    ```
 
-7. Check the repo: `sisyphus lint`.
+8. Check the repo: `sisyphus lint`.
 ````
 
 The short version, for a file that has little space:

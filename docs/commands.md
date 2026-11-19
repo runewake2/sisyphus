@@ -40,10 +40,11 @@ The groups are the same as in `sisyphus --help`.
 | [[sisyphus-depends-on]] | Add or remove an issue that must close first. |
 | [[sisyphus-remote]] | Pin an issue to an external ticket URL. |
 
-### Check names and links
+### Check issues, names, and links
 
 | Command | What it does |
 |---|---|
+| [[sisyphus-run-checks]] | Run the checks of an issue, and tick the criteria that pass. |
 | [[sisyphus-slug]] | Turn text into a unique, valid issue name. |
 | [[sisyphus-resolve]] | Find the file a wikilink points to. |
 | [[sisyphus-links]] | Check every wikilink in a document. |
