@@ -45,7 +45,11 @@ var interpreters = map[string]string{"sh": "sh", "bash": "bash", "nu": "nu", "py
 const interpreterList = "sh, bash, nu, or python"
 
 var (
-	criterionPattern  = regexp.MustCompile(`^(\s*)[-*+] \[([ xX])\](?:\s+(.*))?$`)
+	criterionPattern = regexp.MustCompile(`^(\s*)[-*+] \[([ xX/-])\](?:\s+(.*))?$`)
+	resultField      = regexp.MustCompile(`\s*\[(failed|last-run)::\s*([^\]]*?)\s*\]`)
+	doneDate         = regexp.MustCompile(`\s*✅\x{FE0F}?\s*(\d{4}-\d{2}-\d{2})`)
+	// tasksTail is the run of Tasks fields at the end of a task line, where Tasks reads them.
+	tasksTail         = regexp.MustCompile(`(?:\s+(?:(?:📅|⏳|🛫|➕|✅|❌)\x{FE0F}?\s*\d{4}-\d{2}-\d{2}|[🔺⏫🔼🔽⏬]\x{FE0F}?|(?:🆔|⛔)\x{FE0F}?\s*[\w,-]+))+\s*$`)
 	checkLinePattern  = regexp.MustCompile(`^(\s*)check:(.*)$`)
 	scriptLinkPattern = regexp.MustCompile(`^\[\[#([^\[\]|#]+)\]\]$`)
 	scriptNamePattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
@@ -53,14 +57,113 @@ var (
 
 // criterion is one checkbox item of the Acceptance criteria section. Its check is a command or the
 // name of a script, or neither. line and checkLine are indexes in the body; checkLine is -1 when the
-// item has no check.
+// item has no check. status is the character in the box: ' ', 'x', '/' (in progress), or '-'
+// (cancelled). text leaves out the result fields that run-checks writes.
 type criterion struct {
 	line      int
 	text      string
+	status    byte
 	done      bool
 	command   string
 	script    string
 	checkLine int
+	results   resultFields
+}
+
+// resultFields are the results that run-checks keeps on a criterion line: the date that the check
+// started to pass (the Tasks done date ✅), the date that it started to fail ([failed:: …]), and the
+// date of the last run ([last-run:: …]).
+type resultFields struct {
+	passingSince, failingSince, lastRun string
+}
+
+// cancelled reports whether the criterion has the Tasks status cancelled, which run-checks skips.
+func (c criterion) cancelled() bool {
+	return c.status == '-'
+}
+
+// readResults returns the result fields of the text of a criterion, and the text without them. A
+// field in inline code is text, for example in a criterion about the fields.
+func readResults(text string) (resultFields, string) {
+	var r resultFields
+	text = withoutResultFields(text, func(name, value string) {
+		if name == "failed" {
+			r.failingSince = value
+		} else {
+			r.lastRun = value
+		}
+	})
+	if tail := tasksTail.FindString(text); tail != "" {
+		if m := doneDate.FindStringSubmatch(tail); m != nil {
+			r.passingSince = m[1]
+		}
+		text = text[:len(text)-len(tail)] + doneDate.ReplaceAllString(tail, "")
+	}
+	return r, strings.TrimSpace(text)
+}
+
+// withoutResultFields returns text without the result fields outside its code spans, and calls
+// found with the name and the value of each field that it removes.
+func withoutResultFields(text string, found func(name, value string)) string {
+	var b strings.Builder
+	last := 0
+	remove := func(part string) string {
+		for _, m := range resultField.FindAllStringSubmatch(part, -1) {
+			found(m[1], m[2])
+		}
+		return resultField.ReplaceAllString(part, "")
+	}
+	for _, span := range inlineCodePattern.FindAllStringIndex(text, -1) {
+		b.WriteString(remove(text[last:span[0]]))
+		b.WriteString(text[span[0]:span[1]])
+		last = span[1]
+	}
+	b.WriteString(remove(text[last:]))
+	return b.String()
+}
+
+// checkDate returns the date that run-checks writes, in the local time zone. Tests replace it.
+var checkDate = func() string {
+	return time.Now().Format(time.DateOnly)
+}
+
+// checkedLine returns the criterion line with the result of a run on date: the box, the done date
+// of Tasks for a pass, [failed:: …] for a failure, and [last-run:: date]. A result that is the
+// same as before keeps its date. The Dataview fields go before the Tasks fields, which Tasks reads
+// only at the end of the line. A failure keeps an in-progress box "[/]".
+func checkedLine(line string, pass bool, date string) string {
+	m := criterionPattern.FindStringSubmatchIndex(line)
+	if m == nil {
+		return line
+	}
+	status := line[m[4]]
+	old, _ := readResults(line[m[5]+1:])
+	body := withoutResultFields(line[m[5]+1:], func(string, string) {})
+	tail := tasksTail.FindString(body)
+	core := strings.TrimRight(body[:len(body)-len(tail)], " \t")
+	tail = doneDate.ReplaceAllString(tail, "")
+	wasPassing := status == 'x' || status == 'X'
+	mark, fields := byte(' '), ""
+	switch {
+	case pass:
+		mark = 'x'
+		since := old.passingSince
+		if !wasPassing || since == "" {
+			since = date
+		}
+		tail += " ✅ " + since
+	default:
+		if status == '/' {
+			mark = '/'
+		}
+		since := old.failingSince
+		if wasPassing || since == "" {
+			since = date
+		}
+		fields = " [failed:: " + since + "]"
+	}
+	fields += " [last-run:: " + date + "]"
+	return line[:m[4]] + string(mark) + "]" + core + fields + strings.TrimRight(tail, " \t")
 }
 
 // key identifies the check of a criterion: its command, or "#" and the name of its script.
@@ -104,7 +207,8 @@ func parseCriteria(body []string) ([]criterion, []criteriaProblem) {
 		}
 		indent := len(line) - len(strings.TrimLeft(line, " \t"))
 		if match := criterionPattern.FindStringSubmatch(line); match != nil {
-			criteria = append(criteria, criterion{line: index, text: strings.TrimSpace(match[3]), done: match[2] != " ", checkLine: -1})
+			results, text := readResults(match[3])
+			criteria = append(criteria, criterion{line: index, text: text, status: match[2][0], done: match[2] == "x" || match[2] == "X", checkLine: -1, results: results})
 			current, currentIndent = len(criteria)-1, indent
 			continue
 		}
@@ -283,19 +387,6 @@ func codeSpan(text string) (string, error) {
 	}
 }
 
-// setDone sets the checkbox of the item at body[line] to done.
-func setDone(body []string, line int, done bool) {
-	match := criterionPattern.FindStringSubmatchIndex(body[line])
-	if match == nil {
-		return
-	}
-	mark := " "
-	if done {
-		mark = "x"
-	}
-	body[line] = body[line][:match[4]] + mark + body[line][match[5]:]
-}
-
 // checkResult is the result of one check. Number is the position of its criterion in the Acceptance
 // criteria, from 1, or 0 for a script that --check runs and no criterion names. A check runs Command,
 // or the script Script, in Language, with Lines lines (Code holds them with --list --verbose).
@@ -310,10 +401,15 @@ type checkResult struct {
 	Code       string `json:"code,omitempty"`
 	Line       int    `json:"line"`
 	Done       bool   `json:"done"`
-	Status     string `json:"status"`
-	ExitCode   int    `json:"exit-code,omitempty"`
-	DurationMS int64  `json:"duration-ms,omitempty"`
-	Output     string `json:"output,omitempty"`
+	InProgress bool   `json:"in-progress,omitempty"`
+	// PassingSince, FailingSince, and LastRun are the result fields of the criterion before the run.
+	PassingSince string `json:"passing-since,omitempty"`
+	FailingSince string `json:"failing-since,omitempty"`
+	LastRun      string `json:"last-run,omitempty"`
+	Status       string `json:"status"`
+	ExitCode     int    `json:"exit-code,omitempty"`
+	DurationMS   int64  `json:"duration-ms,omitempty"`
+	Output       string `json:"output,omitempty"`
 }
 
 // key identifies the check of a result, as criterion.key does.
@@ -322,6 +418,21 @@ func (r checkResult) key() string {
 		return "#" + r.Script
 	}
 	return r.Command
+}
+
+// history is the result fields of the criterion before the run, as the text output shows them.
+func (r checkResult) history() string {
+	var parts []string
+	if r.PassingSince != "" {
+		parts = append(parts, "passing since "+r.PassingSince)
+	}
+	if r.FailingSince != "" {
+		parts = append(parts, "failing since "+r.FailingSince)
+	}
+	if r.LastRun != "" {
+		parts = append(parts, "last run "+r.LastRun)
+	}
+	return strings.Join(parts, ", ")
 }
 
 // label is the check as the text output shows it: the command, or the script with its language and
@@ -333,18 +444,20 @@ func (r checkResult) label() string {
 	return fmt.Sprintf("[[#%s]] (%s, %d %s)", r.Script, r.Language, r.Lines, plural(r.Lines, "line", "lines"))
 }
 
-// checksReport is the result of run-checks. Manual is the number of criteria without a check.
-// Changed is the number of checkboxes that run-checks set, or would set with --dry-run.
+// checksReport is the result of run-checks. Manual is the number of criteria without a check, and
+// Cancelled the number of cancelled criteria ("[-]"), which run-checks skips. Changed is the number
+// of criterion lines that run-checks changed, or would change with --dry-run.
 type checksReport struct {
-	Name    string        `json:"name"`
-	Path    string        `json:"path"`
-	Dir     string        `json:"dir"`
-	Passed  int           `json:"passed"`
-	Failed  int           `json:"failed"`
-	Manual  int           `json:"manual"`
-	Changed int           `json:"changed"`
-	Written bool          `json:"written"`
-	Checks  []checkResult `json:"checks"`
+	Name      string        `json:"name"`
+	Path      string        `json:"path"`
+	Dir       string        `json:"dir"`
+	Passed    int           `json:"passed"`
+	Failed    int           `json:"failed"`
+	Manual    int           `json:"manual"`
+	Cancelled int           `json:"cancelled"`
+	Changed   int           `json:"changed"`
+	Written   bool          `json:"written"`
+	Checks    []checkResult `json:"checks"`
 }
 
 // runChecksOptions are the flags of run-checks. criteria and checks select the checks to run: the
@@ -382,10 +495,14 @@ func runChecks(ctx context.Context, root, reference string, o runChecksOptions, 
 		return checksReport{}, err
 	}
 	for _, c := range criteria {
-		if c.key() == "" {
+		switch {
+		case c.cancelled():
+			report.Cancelled++
+		case c.key() == "":
 			report.Manual++
 		}
 	}
+	date := checkDate()
 	for _, result := range selected {
 		if result.Number > 0 {
 			result.Line = fileLine(doc, criteria[result.Number-1].line)
@@ -410,14 +527,14 @@ func runChecks(ctx context.Context, root, reference string, o runChecksOptions, 
 				runCheck(ctx, report.Dir, o.timeout, argv, &result)
 			}
 			if ctx.Err() != nil {
-				return checksReport{}, errors.New("The checks were interrupted. No checkbox changed.")
+				return checksReport{}, errors.New("The checks were interrupted. No criterion changed.")
 			}
 			if result.Status == "pass" {
 				report.Passed++
 			} else {
 				report.Failed++
 			}
-			if result.Number > 0 && (result.Status == "pass") != result.Done {
+			if line := doc.body[criteria[max(result.Number-1, 0)].line]; result.Number > 0 && checkedLine(line, result.Status == "pass", date) != line {
 				report.Changed++
 			}
 		}
@@ -426,7 +543,7 @@ func runChecks(ctx context.Context, root, reference string, o runChecksOptions, 
 	if o.list || o.dryRun || report.Changed == 0 {
 		return report, nil
 	}
-	report.Path, err = writeCheckResults(root, name, report.Checks)
+	report.Path, err = writeCheckResults(root, name, report.Checks, date)
 	report.Written = err == nil
 	return report, err
 }
@@ -441,6 +558,9 @@ func selectChecks(criteria []criterion, scripts map[string]script, o runChecksOp
 		if n < 1 || n > len(criteria) {
 			return nil, fmt.Errorf("--criterion %d does not exist: the issue has %d %s.", n, len(criteria), plural(len(criteria), "criterion", "criteria"))
 		}
+		if criteria[n-1].cancelled() {
+			return nil, fmt.Errorf("--criterion %d is cancelled ([-]), and run-checks skips it: %q.", n, criteria[n-1].text)
+		}
 		if criteria[n-1].key() == "" {
 			return nil, fmt.Errorf("--criterion %d has no check: %q.", n, criteria[n-1].text)
 		}
@@ -454,7 +574,7 @@ func selectChecks(criteria []criterion, scripts map[string]script, o runChecksOp
 		}
 		named := false
 		for i, c := range criteria {
-			if c.script == name {
+			if c.script == name && !c.cancelled() {
 				chosen[i+1], named = true, true
 			}
 		}
@@ -464,10 +584,13 @@ func selectChecks(criteria []criterion, scripts map[string]script, o runChecksOp
 	}
 	var results []checkResult
 	for i, c := range criteria {
-		if c.key() == "" || !all && !chosen[i+1] {
+		if c.key() == "" || c.cancelled() || !all && !chosen[i+1] {
 			continue
 		}
-		results = append(results, checkResult{Number: i + 1, Criterion: c.text, Command: c.command, Script: c.script, Done: c.done, Status: "not-run"})
+		results = append(results, checkResult{
+			Number: i + 1, Criterion: c.text, Command: c.command, Script: c.script, Done: c.done, InProgress: c.status == '/',
+			PassingSince: c.results.passingSince, FailingSince: c.results.failingSince, LastRun: c.results.lastRun, Status: "not-run",
+		})
 	}
 	for _, name := range alone {
 		results = append(results, checkResult{Script: name, Status: "not-run"})
@@ -488,7 +611,7 @@ func scriptNames(scripts map[string]script) string {
 // issue is read again, because another command can change it while the checks run. A result goes to
 // the criterion with its number when that criterion still has the same check, else to the first
 // other criterion with the same check.
-func writeCheckResults(root, name string, results []checkResult) (string, error) {
+func writeCheckResults(root, name string, results []checkResult, date string) (string, error) {
 	unlock, err := lockIssues(root)
 	if err != nil {
 		return "", err
@@ -505,11 +628,11 @@ func writeCheckResults(root, name string, results []checkResult) (string, error)
 			continue
 		}
 		target := -1
-		if n := result.Number - 1; n < len(criteria) && criteria[n].key() == result.key() && !used[n] {
+		if n := result.Number - 1; n < len(criteria) && criteria[n].key() == result.key() && !used[n] && !criteria[n].cancelled() {
 			target = n
 		} else {
 			for i, c := range criteria {
-				if !used[i] && c.key() == result.key() {
+				if !used[i] && c.key() == result.key() && !c.cancelled() {
 					target = i
 					break
 				}
@@ -517,7 +640,8 @@ func writeCheckResults(root, name string, results []checkResult) (string, error)
 		}
 		if target >= 0 {
 			used[target] = true
-			setDone(doc.body, criteria[target].line, result.Status == "pass")
+			line := criteria[target].line
+			doc.body[line] = checkedLine(doc.body[line], result.Status == "pass", date)
 		}
 	}
 	if err := doc.save(issue.path); err != nil {
@@ -704,14 +828,20 @@ func writeChecksText(out io.Writer, report checksReport, o runChecksOptions) {
 		}
 		if o.list {
 			mark := " "
-			if c.Done {
+			switch {
+			case c.Done:
 				mark = "x"
+			case c.InProgress:
+				mark = "/"
 			}
 			text := c.Criterion
 			if c.Number == 0 {
 				mark, text = "-", "(no criterion names this script)"
 			}
 			fmt.Fprintf(out, "%s. [%s] %s\n      check: %s\n", number, mark, text, c.label())
+			if history := c.history(); history != "" {
+				fmt.Fprintf(out, "      %s\n", history)
+			}
 			for _, line := range splitLines(c.Code) {
 				fmt.Fprintf(out, "        %s\n", line)
 			}
@@ -730,18 +860,21 @@ func writeChecksText(out io.Writer, report checksReport, o runChecksOptions) {
 	if report.Manual > 0 {
 		manual = fmt.Sprintf(" %d %s no check.", report.Manual, plural(report.Manual, "criterion has", "criteria have"))
 	}
+	if report.Cancelled > 0 {
+		manual += fmt.Sprintf(" %d cancelled %s skipped.", report.Cancelled, plural(report.Cancelled, "criterion is", "criteria are"))
+	}
 	switch {
 	case n == 0:
 		fmt.Fprintf(out, "%s has no checks.%s\n", report.Name, manual)
 	case o.list:
 		fmt.Fprintf(out, "%d %s in %s.%s\n", n, plural(n, "check", "checks"), report.Path, manual)
 	default:
-		changes := "No checkbox changed."
+		changes := "No criterion changed."
 		switch {
 		case o.dryRun && report.Changed > 0:
-			changes = fmt.Sprintf("%d %s would change, but --dry-run changed nothing.", report.Changed, plural(report.Changed, "checkbox", "checkboxes"))
+			changes = fmt.Sprintf("%d %s would change, but --dry-run changed nothing.", report.Changed, plural(report.Changed, "criterion", "criteria"))
 		case report.Written:
-			changes = fmt.Sprintf("%d %s changed in %s.", report.Changed, plural(report.Changed, "checkbox", "checkboxes"), report.Path)
+			changes = fmt.Sprintf("%d %s changed in %s.", report.Changed, plural(report.Changed, "criterion", "criteria"), report.Path)
 		}
 		fmt.Fprintf(out, "%d %s: %d passed, %d failed.%s %s\n", n, plural(n, "check", "checks"), report.Passed, report.Failed, manual, changes)
 	}

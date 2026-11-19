@@ -169,6 +169,29 @@ set -e
 ```
 ````
 
+`run-checks` keeps the result of each check on the line of its criterion, in the notation of the
+Obsidian plugins Tasks and Dataview:
+
+```markdown
+- [x] The tests pass. [last-run:: 2026-11-21] ✅ 2026-11-19
+- [ ] A session survives a restart of the server. [failed:: 2026-11-20] [last-run:: 2026-11-21]
+- [/] The docs describe the restart. [failed:: 2026-11-21] [last-run:: 2026-11-21]
+- [-] The old login page redirects. ❌ 2026-11-10
+```
+
+- `✅ <date>`, the done date of Tasks, is the date that the check started to pass.
+- `[failed:: <date>]` is the date that the check started to fail. A check that never ran has
+  neither field.
+- `[last-run:: <date>]` is the date of the last run. It is a date, not a time, so a second run on
+  the same day with the same result changes nothing in the file.
+- An item in progress, `[/]`, becomes `[x]` when its check passes, and stays `[/]` when it fails.
+- A cancelled item, `[-]`, is not run, and its line does not change.
+
+The Dataview fields come before the Tasks fields, because Tasks reads its fields only at the end of
+the line. sisyphus leaves these fields out of the text of a criterion that it shows. A person who
+ticks an item in Obsidian gets the done date from Tasks, so a tick by hand and a passed check look
+the same. The dates are dates of the local time zone of the command.
+
 Each script has a `###` heading with its name, in lowercase kebab-case and unique in the issue,
 and one fenced code block below it. Text between the heading and the block is a description. The
 language of the fence selects the interpreter: `sh`, `bash`, `nu`, or `python` (`python3`). The

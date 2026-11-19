@@ -88,6 +88,8 @@ func TestRunChecksSetsEachCheckboxToItsResult(t *testing.T) {
 		"- [x] It fails.\n  check: `echo broken >&2; exit 3`\n"+
 		"- [ ] A human checks it.\n")
 
+	pinDate(t, "2026-11-19")
+
 	res := r.run("run-checks", "fix-login-bug")
 
 	equal(t, 1, res.exit)
@@ -95,13 +97,16 @@ func TestRunChecksSetsEachCheckboxToItsResult(t *testing.T) {
 	contains(t, res.error, "Error: 1 of 2 checks failed.")
 	contains(t, res.output, " 2. fail")
 	contains(t, res.output, "exit code 3\n            broken\n")
-	contains(t, res.output, "2 checks: 1 passed, 1 failed. 1 criterion has no check. 2 checkboxes changed in "+path+".")
-	contains(t, r.read(path), "- [x] It passes.\n  check: `true`\n- [ ] It fails.\n  check: `echo broken >&2; exit 3`\n- [ ] A human checks it.\n")
+	contains(t, res.output, "2 checks: 1 passed, 1 failed. 1 criterion has no check. 2 criteria changed in "+path+".")
+	contains(t, r.read(path), "- [x] It passes. [last-run:: 2026-11-19] ✅ 2026-11-19\n  check: `true`\n"+
+		"- [ ] It fails. [failed:: 2026-11-19] [last-run:: 2026-11-19]\n  check: `echo broken >&2; exit 3`\n"+
+		"- [ ] A human checks it.\n")
 }
 
-func TestRunChecksWritesNothingWhenNoCheckboxChanges(t *testing.T) {
+func TestRunChecksWritesNothingWhenARunOnTheSameDayHasTheSameResult(t *testing.T) {
 	r := newTestRepo(t)
-	path := newIssueWithCriteria(r, "- [x] It passes.\n  check: `true`\n")
+	pinDate(t, "2026-11-19")
+	path := newIssueWithCriteria(r, "- [x] It passes. [last-run:: 2026-11-19] ✅ 2026-11-18\n  check: `true`\n")
 	before := r.read(path)
 
 	res := r.mustRun("run-checks", "fix-login-bug", "--json")
@@ -121,7 +126,7 @@ func TestRunChecksDryRunChangesNothing(t *testing.T) {
 
 	res := r.mustRun("run-checks", "fix-login-bug", "--dry-run")
 
-	contains(t, res.output, "1 checkbox would change, but --dry-run changed nothing.")
+	contains(t, res.output, "1 criterion would change, but --dry-run changed nothing.")
 	equal(t, before, r.read(path))
 }
 
@@ -347,4 +352,84 @@ func TestLintReportsScriptProblems(t *testing.T) {
 	res := r.run("lint")
 
 	contains(t, res.output, `the script "marker" has the language "ruby"`)
+}
+
+// pinDate makes run-checks write date, until the test ends.
+func pinDate(t *testing.T, date string) {
+	t.Helper()
+	previous := checkDate
+	checkDate = func() string { return date }
+	t.Cleanup(func() { checkDate = previous })
+}
+
+func TestCheckedLineRecordsEachResult(t *testing.T) {
+	const today = "2026-11-21"
+	tests := []struct {
+		name, line string
+		pass       bool
+		want       string
+	}{
+		{"a first pass", "- [ ] It builds.", true, "- [x] It builds. [last-run:: 2026-11-21] ✅ 2026-11-21"},
+		{"a first failure", "- [ ] It builds.", false, "- [ ] It builds. [failed:: 2026-11-21] [last-run:: 2026-11-21]"},
+		{"a pass keeps its date", "- [x] It builds. [last-run:: 2026-11-20] ✅ 2026-11-01", true, "- [x] It builds. [last-run:: 2026-11-21] ✅ 2026-11-01"},
+		{"a failure keeps its date", "- [ ] It builds. [failed:: 2026-11-02] [last-run:: 2026-11-20]", false, "- [ ] It builds. [failed:: 2026-11-02] [last-run:: 2026-11-21]"},
+		{"a pass after a failure", "- [ ] It builds. [failed:: 2026-11-02] [last-run:: 2026-11-20]", true, "- [x] It builds. [last-run:: 2026-11-21] ✅ 2026-11-21"},
+		{"a failure after a pass", "- [x] It builds. [last-run:: 2026-11-20] ✅ 2026-11-01", false, "- [ ] It builds. [failed:: 2026-11-21] [last-run:: 2026-11-21]"},
+		{"a hand tick without a date", "- [x] It builds.", true, "- [x] It builds. [last-run:: 2026-11-21] ✅ 2026-11-21"},
+		{"in progress stays on a failure", "- [/] It builds.", false, "- [/] It builds. [failed:: 2026-11-21] [last-run:: 2026-11-21]"},
+		{"in progress becomes done on a pass", "- [/] It builds.", true, "- [x] It builds. [last-run:: 2026-11-21] ✅ 2026-11-21"},
+		{"other Tasks fields stay at the end", "  * [ ] It builds `fast`. ⏫ 📅 2026-12-01", true, "  * [x] It builds `fast`. [last-run:: 2026-11-21] ⏫ 📅 2026-12-01 ✅ 2026-11-21"},
+		{"a field in inline code is text", "- [ ] It writes `[failed:: <date>]`.", true, "- [x] It writes `[failed:: <date>]`. [last-run:: 2026-11-21] ✅ 2026-11-21"},
+		{"a done date with a variation selector", "- [x] It builds. ✅\ufe0f 2026-11-01", true, "- [x] It builds. [last-run:: 2026-11-21] ✅ 2026-11-01"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			equal(t, test.want, checkedLine(test.line, test.pass, today))
+		})
+	}
+}
+
+func TestParseCriteriaReadsStatusesAndResults(t *testing.T) {
+	criteria, problems := parseCriteria(splitLines("## Acceptance criteria\n\n" +
+		"- [/] It builds. [failed:: 2026-11-02] [last-run:: 2026-11-20] 📅 2026-12-01\n" +
+		"- [-] It was dropped. ❌ 2026-11-03\n" +
+		"- [x] It passes. [last-run:: 2026-11-20] ✅ 2026-11-01\n"))
+
+	equal(t, 0, len(problems))
+	equal(t, "It builds. 📅 2026-12-01", criteria[0].text)
+	equal(t, resultFields{failingSince: "2026-11-02", lastRun: "2026-11-20"}, criteria[0].results)
+	equal(t, byte('/'), criteria[0].status)
+	isTrue(t, criteria[1].cancelled(), "[-] is cancelled")
+	equal(t, "It was dropped. ❌ 2026-11-03", criteria[1].text)
+	equal(t, resultFields{passingSince: "2026-11-01", lastRun: "2026-11-20"}, criteria[2].results)
+	equal(t, "It passes.", criteria[2].text)
+}
+
+func TestRunChecksSkipsCancelledCriteria(t *testing.T) {
+	r := newTestRepo(t)
+	pinDate(t, "2026-11-19")
+	path := newIssueWithCriteria(r, "- [-] It was dropped. ❌ 2026-11-03\n  check: `touch dropped-ran`\n- [ ] It runs.\n  check: `true`\n")
+
+	res := r.mustRun("run-checks", "fix-login-bug")
+
+	isTrue(t, !r.exists("dropped-ran"), "the cancelled criterion ran")
+	contains(t, res.output, "1 check: 1 passed, 0 failed. 1 cancelled criterion is skipped.")
+	contains(t, r.read(path), "- [-] It was dropped. ❌ 2026-11-03\n")
+	contains(t, r.run("run-checks", "fix-login-bug", "--criterion", "1").error, "--criterion 1 is cancelled")
+}
+
+func TestRunChecksListShowsTheResultsOfTheLastRun(t *testing.T) {
+	r := newTestRepo(t)
+	newIssueWithCriteria(r, "- [/] It runs. [failed:: 2026-11-02] [last-run:: 2026-11-20]\n  check: `true`\n")
+
+	res := r.mustRun("run-checks", "fix-login-bug", "--list", "--json")
+
+	var report checksReport
+	equal(t, nil, json.Unmarshal([]byte(res.output), &report))
+	c := report.Checks[0]
+	equal(t, "It runs.", c.Criterion)
+	isTrue(t, c.InProgress, "in-progress")
+	equal(t, "2026-11-02", c.FailingSince)
+	equal(t, "2026-11-20", c.LastRun)
+	contains(t, r.mustRun("run-checks", "fix-login-bug", "--list").output, " 1. [/] It runs.\n      check: true\n      failing since 2026-11-02, last run 2026-11-20\n")
 }

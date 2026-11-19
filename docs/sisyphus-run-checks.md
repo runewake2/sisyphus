@@ -53,10 +53,18 @@ set -e
 `run-checks` runs the checks in the order of the file, one at a time. It runs each command with
 `sh -c`, with no standard input. It writes each script to a temporary file outside the repo, and
 runs the file with the interpreter of the fence language: `sh`, `bash`, `nu`, or `python`
-(`python3`). Exit code 0 is a pass. After the last check, it sets the checkbox
-of each criterion to its result: `[x]` for a pass, and `[ ]` for a failure or a timeout. So a
-check that passed before and fails now clears its checkbox. A criterion without a check does not
-change. When no checkbox changes, the file is not written.
+(`python3`). Exit code 0 is a pass. After the last check, it records the result of each
+criterion on its line (see [[issue-format#Checks]]):
+
+- A pass sets `[x]` and the Tasks done date `✅ <date>`, the date that the check started to pass.
+- A failure or a timeout clears the box, and sets `[failed:: <date>]`, the date that the check
+  started to fail. An item in progress, `[/]`, keeps its box.
+- Each run sets `[last-run:: <date>]`.
+
+A check that passed before and fails now clears its checkbox. A criterion without a check, and a
+cancelled criterion (`[-]`), do not change, and a cancelled criterion does not run. The dates are
+dates in the local time zone, so a second run on the same day with the same result changes
+nothing. When no criterion changes, the file is not written.
 
 - **Selection**: `--criterion` and `--check` run only the checks that they select, and only
   their checkboxes change. `--check` runs a script that no criterion names too; its result has
@@ -88,13 +96,13 @@ the last 20 lines of its output:
  2. fail        0s  [[#session-survives-restart]] (sh, 12 lines)
             exit code 1
             server.pid: no such file
-2 checks: 1 passed, 1 failed. 1 criterion has no check. 1 checkbox changed in issues/open/fix-login-bug.md.
+2 checks: 1 passed, 1 failed. 1 criterion has no check. 2 criteria changed in issues/open/fix-login-bug.md.
 ```
 
 When a check fails, stderr then has `Error: 1 of 2 checks failed.` and the exit code is 1.
 
-With `--list`, each criterion that has a check, with its number, its checkbox, and its command or
-script, and the number of checks. `--verbose` adds the code of each script.
+With `--list`, each criterion that has a check, with its number, its checkbox, its command or
+script, and the results of its last run, and the number of checks. `--verbose` adds the code of each script.
 
 With `--json`, one object:
 
@@ -104,9 +112,10 @@ With `--json`, one object:
 | `dir` | The absolute path of the directory of the checks. |
 | `passed`, `failed` | The number of checks that passed, and that failed or stopped at the time limit. |
 | `manual` | The number of criteria without a check. |
-| `changed` | The number of checkboxes that changed, or that would change with `--dry-run`. |
+| `cancelled` | The number of cancelled criteria (`[-]`), which do not run. |
+| `changed` | The number of criterion lines that changed, or that would change with `--dry-run`. |
 | `written` | `true` when the file was written. |
-| `checks` | One object for each check: `number` (of its criterion, from 1, or 0), `criterion`, `command` or `script` with its `language` and `lines` (and `code` with `--list --verbose`), `line` (in the file), `done` (the checkbox before the run), `status` (`pass`, `fail`, `timeout`, or `not-run` with `--list`), `exit-code`, `duration-ms`, and `output` (the end of the output of a check that did not pass). |
+| `checks` | One object for each check: `number` (of its criterion, from 1, or 0), `criterion`, `command` or `script` with its `language` and `lines` (and `code` with `--list --verbose`), `line` (in the file), `done` (the checkbox before the run), `in-progress`, `passing-since`, `failing-since`, and `last-run` (the results before the run), `status` (`pass`, `fail`, `timeout`, or `not-run` with `--list`), `exit-code`, `duration-ms`, and `output` (the end of the output of a check that did not pass). |
 
 ## Examples
 
