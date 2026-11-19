@@ -237,7 +237,8 @@ func registerTools(server *mcp.Server, o serverOptions) {
 			"result: [x] for exit code 0, [ ] for a failure. A check is a line indented below its criterion: " +
 			"\"check: `<command>`\", or \"check: [[#<script-name>]]\" for a script of the Checks section. Without " +
 			"execute true, it only lists the checks and runs nothing. check and criterion run only some checks. " +
-			"Returns JSON: passed, failed, manual (criteria without a check), and each check with its number, " +
+			"Returns JSON: passed, failed, manual (criteria without a check), manual-criteria (each criterion " +
+			"without a check, to evaluate by hand), and each check with its number, " +
 			"status (pass, fail, timeout, or not-run), and the end of the output of a failure.",
 	}, runChecksHandler)
 	addTool(server, o, &mcp.Tool{

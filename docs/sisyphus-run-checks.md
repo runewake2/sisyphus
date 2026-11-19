@@ -97,7 +97,14 @@ the last 20 lines of its output:
             exit code 1
             server.pid: no such file
 2 checks: 1 passed, 1 failed. 1 criterion has no check. 2 criteria changed in issues/open/fix-login-bug.md.
+
+Manual Checks Required:
+ 3. [ ] The Backlog view is easy to read on a narrow screen.
 ```
+
+After a run of every check, "Manual Checks Required:" lists each criterion without a check, with
+its number and its checkbox. A human or an agent evaluates these criteria and ticks them by hand.
+A cancelled criterion is not in the list. A run with `--criterion` or `--check` has no list.
 
 When a check fails, stderr then has `Error: 1 of 2 checks failed.` and the exit code is 1.
 
@@ -112,6 +119,7 @@ With `--json`, one object:
 | `dir` | The absolute path of the directory of the checks. |
 | `passed`, `failed` | The number of checks that passed, and that failed or stopped at the time limit. |
 | `manual` | The number of criteria without a check. |
+| `manual-criteria` | One object for each criterion without a check that is not cancelled: `number`, `criterion`, `line`, `done`, and `in-progress`. |
 | `cancelled` | The number of cancelled criteria (`[-]`), which do not run. |
 | `changed` | The number of criterion lines that changed, or that would change with `--dry-run`. |
 | `written` | `true` when the file was written. |

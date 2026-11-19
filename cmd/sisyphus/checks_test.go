@@ -141,6 +141,49 @@ func TestRunChecksListRunsNothing(t *testing.T) {
 	isTrue(t, !r.exists("ran"), "--list ran the check")
 }
 
+func TestRunChecksListsTheManualCriteria(t *testing.T) {
+	r := newTestRepo(t)
+	pinDate(t, "2026-11-19")
+	newIssueWithCriteria(r, "- [ ] It passes.\n  check: `true`\n"+
+		"- [ ] A human reads the docs.\n"+
+		"- [-] It is cancelled.\n"+
+		"- [x] A human tried it. ✅ 2026-11-18\n"+
+		"- [/] A human reviews the design.\n")
+
+	res := r.mustRun("run-checks", "fix-login-bug")
+
+	contains(t, res.output, "1 check: 1 passed, 0 failed. 3 criteria have no check. 1 cancelled criterion is skipped. "+
+		"1 criterion changed in issues/open/fix-login-bug.md.\n"+
+		"\nManual Checks Required:\n"+
+		" 2. [ ] A human reads the docs.\n"+
+		" 4. [x] A human tried it.\n"+
+		" 5. [/] A human reviews the design.\n")
+	isTrue(t, strings.HasSuffix(res.output, " 5. [/] A human reviews the design.\n"), "the manual criteria are not at the end:\n"+res.output)
+}
+
+func TestRunChecksListsNoManualCriteriaForASelection(t *testing.T) {
+	r := newTestRepo(t)
+	newIssueWithCriteria(r, "- [ ] It passes.\n  check: [[#passes]]\n- [ ] A human checks it.\n")
+	r.mustRun("edit", "fix-login-bug", "checks", "### passes\n\n```sh\ntrue\n```")
+
+	for _, flags := range [][]string{{"--criterion", "1"}, {"--check", "passes"}, {"--list"}} {
+		res := r.mustRun(append([]string{"run-checks", "fix-login-bug"}, flags...)...)
+		isTrue(t, !strings.Contains(res.output, "Manual Checks Required"), strings.Join(flags, " ")+" printed the manual criteria:\n"+res.output)
+	}
+}
+
+func TestRunChecksReportsTheManualCriteriaAsJSON(t *testing.T) {
+	r := newTestRepo(t)
+	newIssueWithCriteria(r, "- [ ] It passes.\n  check: `true`\n- [-] It is cancelled.\n- [/] A human checks it.\n")
+
+	res := r.mustRun("run-checks", "fix-login-bug", "--json")
+
+	var report checksReport
+	equal(t, nil, json.Unmarshal([]byte(res.output), &report))
+	equalSlices(t, []manualCriterion{{Number: 3, Criterion: "A human checks it.", Line: report.ManualCriteria[0].Line, InProgress: true}}, report.ManualCriteria)
+	isTrue(t, report.ManualCriteria[0].Line > 0, "the manual criterion has no line")
+}
+
 func TestRunChecksStopsACheckAtTheTimeout(t *testing.T) {
 	r := newTestRepo(t)
 	path := newIssueWithCriteria(r, "- [x] It ends.\n  check: `sleep 30 & wait`\n")

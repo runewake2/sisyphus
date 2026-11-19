@@ -444,9 +444,20 @@ func (r checkResult) label() string {
 	return fmt.Sprintf("[[#%s]] (%s, %d %s)", r.Script, r.Language, r.Lines, plural(r.Lines, "line", "lines"))
 }
 
+// manualCriterion is a criterion without a check, which a human or an agent ticks by hand. Number
+// is its position in the Acceptance criteria, from 1, and Line its line in the file.
+type manualCriterion struct {
+	Number     int    `json:"number"`
+	Criterion  string `json:"criterion"`
+	Line       int    `json:"line"`
+	Done       bool   `json:"done"`
+	InProgress bool   `json:"in-progress,omitempty"`
+}
+
 // checksReport is the result of run-checks. Manual is the number of criteria without a check, and
-// Cancelled the number of cancelled criteria ("[-]"), which run-checks skips. Changed is the number
-// of criterion lines that run-checks changed, or would change with --dry-run.
+// Cancelled the number of cancelled criteria ("[-]"), which run-checks skips. ManualCriteria lists
+// the criteria without a check. Changed is the number of criterion lines that run-checks changed,
+// or would change with --dry-run.
 type checksReport struct {
 	Name      string        `json:"name"`
 	Path      string        `json:"path"`
@@ -458,6 +469,8 @@ type checksReport struct {
 	Changed   int           `json:"changed"`
 	Written   bool          `json:"written"`
 	Checks    []checkResult `json:"checks"`
+
+	ManualCriteria []manualCriterion `json:"manual-criteria"`
 }
 
 // runChecksOptions are the flags of run-checks. criteria and checks select the checks to run: the
@@ -489,17 +502,18 @@ func runChecks(ctx context.Context, root, reference string, o runChecksOptions, 
 	if err != nil {
 		return checksReport{}, err
 	}
-	report := checksReport{Name: name, Path: relative(root, issue.path), Checks: []checkResult{}}
+	report := checksReport{Name: name, Path: relative(root, issue.path), Checks: []checkResult{}, ManualCriteria: []manualCriterion{}}
 	report.Dir, err = checkDir(root, o.dir, parseMetadata(doc.get("metadata")))
 	if err != nil {
 		return checksReport{}, err
 	}
-	for _, c := range criteria {
+	for i, c := range criteria {
 		switch {
 		case c.cancelled():
 			report.Cancelled++
 		case c.key() == "":
 			report.Manual++
+			report.ManualCriteria = append(report.ManualCriteria, manualCriterion{Number: i + 1, Criterion: c.text, Line: fileLine(doc, c.line), Done: c.done, InProgress: c.status == '/'})
 		}
 	}
 	date := checkDate()
@@ -818,8 +832,20 @@ func runChecksCommand(findRoot func() (string, error)) *cobra.Command {
 	return cmd
 }
 
+// checkboxMark is the character in the box of a criterion: x when done, / when in progress.
+func checkboxMark(done, inProgress bool) string {
+	switch {
+	case done:
+		return "x"
+	case inProgress:
+		return "/"
+	}
+	return " "
+}
+
 // writeChecksText prints one line for each check, the end of the output of each failed check, and a
-// summary.
+// summary. After a run of every check, it lists the criteria without a check, which a human or an
+// agent must evaluate.
 func writeChecksText(out io.Writer, report checksReport, o runChecksOptions) {
 	for _, c := range report.Checks {
 		number := " -"
@@ -827,14 +853,7 @@ func writeChecksText(out io.Writer, report checksReport, o runChecksOptions) {
 			number = fmt.Sprintf("%2d", c.Number)
 		}
 		if o.list {
-			mark := " "
-			switch {
-			case c.Done:
-				mark = "x"
-			case c.InProgress:
-				mark = "/"
-			}
-			text := c.Criterion
+			mark, text := checkboxMark(c.Done, c.InProgress), c.Criterion
 			if c.Number == 0 {
 				mark, text = "-", "(no criterion names this script)"
 			}
@@ -877,5 +896,12 @@ func writeChecksText(out io.Writer, report checksReport, o runChecksOptions) {
 			changes = fmt.Sprintf("%d %s changed in %s.", report.Changed, plural(report.Changed, "criterion", "criteria"), report.Path)
 		}
 		fmt.Fprintf(out, "%d %s: %d passed, %d failed.%s %s\n", n, plural(n, "check", "checks"), report.Passed, report.Failed, manual, changes)
+	}
+	if o.list || len(o.criteria) > 0 || len(o.checks) > 0 || len(report.ManualCriteria) == 0 {
+		return
+	}
+	fmt.Fprintln(out, "\nManual Checks Required:")
+	for _, c := range report.ManualCriteria {
+		fmt.Fprintf(out, "%2d. [%s] %s\n", c.Number, checkboxMark(c.Done, c.InProgress), c.Criterion)
 	}
 }
