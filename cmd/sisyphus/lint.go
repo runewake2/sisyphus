@@ -58,7 +58,7 @@ func lintRepo(root string) lintResult {
 		for _, problem := range issueProblems(issue, doc) {
 			add(file, 0, "%s", problem)
 		}
-		_, criteriaProblems := parseCriteria(doc.body)
+		_, _, criteriaProblems := parseChecks(doc.body)
 		for _, p := range criteriaProblems {
 			add(file, fileLine(doc, p.line), "%s", p.problem)
 		}

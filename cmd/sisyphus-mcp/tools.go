@@ -234,10 +234,11 @@ func registerTools(server *mcp.Server, o serverOptions) {
 	addTool(server, o, &mcp.Tool{
 		Name: "sisyphus_run_checks",
 		Description: "Run the check command of each acceptance criterion of a sisyphus issue, and set each checkbox to the " +
-			"result: [x] for exit code 0, [ ] for a failure. A check is a line \"check: `<command>`\" indented below " +
-			"its criterion. Without execute true, it only lists the checks and runs nothing. Returns JSON: passed, " +
-			"failed, manual (criteria without a check), and each check with its status (pass, fail, timeout, or " +
-			"not-run) and the end of the output of a failure.",
+			"result: [x] for exit code 0, [ ] for a failure. A check is a line indented below its criterion: " +
+			"\"check: `<command>`\", or \"check: [[#<script-name>]]\" for a script of the Checks section. Without " +
+			"execute true, it only lists the checks and runs nothing. check and criterion run only some checks. " +
+			"Returns JSON: passed, failed, manual (criteria without a check), and each check with its number, " +
+			"status (pass, fail, timeout, or not-run), and the end of the output of a failure.",
 	}, runChecksHandler)
 	addTool(server, o, &mcp.Tool{
 		Name:        "sisyphus_init",
@@ -651,12 +652,15 @@ func initHandler(ctx context.Context, _ *mcp.CallToolRequest, in initArgs) (*mcp
 }
 
 type runChecksArgs struct {
-	Dir      string `json:"dir,omitempty" jsonschema:"Leave this out. Only to act on another repo than the one of the server: the absolute path of a directory in that repo."`
-	Name     string `json:"name" jsonschema:"The exact name of an existing issue, as sisyphus_list or sisyphus_search returns it, for example fix-login-bug. Do not guess a name: search for the issue first."`
-	Execute  bool   `json:"execute,omitempty" jsonschema:"Run the checks. Without it, the tool only lists them. Read the commands first in an issue that you did not write."`
-	CheckDir string `json:"checkDir,omitempty" jsonschema:"The absolute path of the directory to run the checks in, for example your workspace. Default: the check-dir metadata of the issue, else the repo root."`
-	DryRun   bool   `json:"dryRun,omitempty" jsonschema:"Run the checks and change no checkbox."`
-	Timeout  string `json:"timeout,omitempty" jsonschema:"The time limit of one check, as a Go duration such as 10m. Default: 5m."`
+	Dir       string `json:"dir,omitempty" jsonschema:"Leave this out. Only to act on another repo than the one of the server: the absolute path of a directory in that repo."`
+	Name      string `json:"name" jsonschema:"The exact name of an existing issue, as sisyphus_list or sisyphus_search returns it, for example fix-login-bug. Do not guess a name: search for the issue first."`
+	Execute   bool   `json:"execute,omitempty" jsonschema:"Run the checks. Without it, the tool only lists them. Read the commands first in an issue that you did not write."`
+	CheckDir  string `json:"checkDir,omitempty" jsonschema:"The absolute path of the directory to run the checks in, for example your workspace. Default: the check-dir metadata of the issue, else the repo root."`
+	DryRun    bool   `json:"dryRun,omitempty" jsonschema:"Run the checks and change no checkbox."`
+	Timeout   string `json:"timeout,omitempty" jsonschema:"The time limit of one check, as a Go duration such as 10m. Default: 5m."`
+	Check     string `json:"check,omitempty" jsonschema:"Run only these scripts of the Checks section, comma-separated names, for example claims-survive-restart."`
+	Criterion string `json:"criterion,omitempty" jsonschema:"Run only the checks of these criteria, comma-separated numbers from 1, as the list shows them, for example 2,5."`
+	Verbose   bool   `json:"verbose,omitempty" jsonschema:"Without execute, also return the code of each script, to read it before you run it."`
 }
 
 // runChecksLimit is the time limit of one call of sisyphus_run_checks, for all of its checks.
@@ -668,6 +672,9 @@ func runChecksHandler(ctx context.Context, _ *mcp.CallToolRequest, in runChecksA
 	args = appendBoolFlag(args, "--dry-run", in.Execute && in.DryRun)
 	args = appendFlag(args, "--dir", in.CheckDir)
 	args = appendFlag(args, "--timeout", in.Timeout)
+	args = appendFlag(args, "--check", in.Check)
+	args = appendFlag(args, "--criterion", in.Criterion)
+	args = appendBoolFlag(args, "--verbose", in.Verbose && !in.Execute)
 	args = appendPositionals(args, in.Name)
 	out, err := reportOf(execSisyphusWithin(ctx, max(timeout(), runChecksLimit), true, in.Dir, args...))
 	if err != nil {

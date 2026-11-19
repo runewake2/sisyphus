@@ -128,6 +128,7 @@ on it can start now (`sisyphus list --ready`).
 | Out of scope | Related work that the issue does not include. | |
 | Notes | Progress, findings, and open questions while the work continues. | |
 | Resolution | Completed: what was done. Abandoned: why the work stopped. | `close -m`, `abandon -m`, and `update --message` fill it. `update ... closed` warns while it holds only template text. |
+| Checks | The scripts that the `check:` lines of the criteria name (see [[#Checks]]). | [[sisyphus-run-checks]] runs them. `edit` adds the section when it is missing. |
 
 Text in `<...>` on its own is template text. [[sisyphus-show]] hides a section that holds only
 template text, and [[sisyphus-edit]] `--append` replaces it. Change any section with
@@ -148,7 +149,32 @@ command in backticks:
 ```
 
 [[sisyphus-run-checks]] runs each check and sets its checkbox to the result. The third item has no
-check, so a person or an agent checks it. A command that holds a backtick goes in a longer run of
+check, so a person or an agent checks it.
+
+A check that needs more than one line is a script in the Checks section at the end of the issue.
+The criterion links to the script by its heading:
+
+````markdown
+- [ ] A session survives a restart of the server.
+  check: [[#session-survives-restart]]
+
+## Checks
+
+### session-survives-restart
+
+```sh
+set -e
+./server --pid-file server.pid &
+…
+```
+````
+
+Each script has a `###` heading with its name, in lowercase kebab-case and unique in the issue,
+and one fenced code block below it. Text between the heading and the block is a description. The
+language of the fence selects the interpreter: `sh`, `bash`, `nu`, or `python` (`python3`). The
+fence of a script can hold a shorter fence, because a fence closes only with the same character
+and at least the same length. `sisyphus edit <name> checks "<text>"` adds the Checks section to an
+issue that has none. [[sisyphus-search]] does not match the code of a script. A command that holds a backtick goes in a longer run of
 backticks, as in Markdown: ``` check: `` grep -q '`' help.txt `` ```. An item has one check at most.
 Write a check that a later run can repeat, and that changes nothing that the work needs. Prefer
 criteria that a command can decide: a check costs nothing to verify again, and a criterion in prose
@@ -167,7 +193,8 @@ hand edit makes:
 - A closed issue is not moved back without `--reopen`. A new name is valid and not in use.
 - Every wikilink in the repo resolves.
 - Each `check:` line of the Acceptance criteria is indented below one checkbox item, and holds one
-  command in backticks.
+  command in backticks or a link to a script that exists. Each script of the Checks section has a
+  kebab-case name that no other script has, one code block, and a known language.
 
 The rest is a convention that sisyphus does not check, for example: an open issue has no owner, an
 approver accepts the close, and the Resolution section is complete. `update` warns about some of

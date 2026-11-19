@@ -128,7 +128,8 @@ func planRename(root, reference, newName string, warnings io.Writer) (renamePlan
 func rewriteLinks(content string, replace func(target string, inFrontmatter bool) (string, bool)) (string, []linkChange) {
 	lines := strings.SplitAfter(content, "\n")
 	var changes []linkChange
-	inFence, inFrontmatter := false, false
+	var f fence
+	inFrontmatter := false
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
 		if i == 0 && strings.TrimPrefix(trimmed, utf8BOM) == "---" {
@@ -139,11 +140,7 @@ func rewriteLinks(content string, replace func(target string, inFrontmatter bool
 			inFrontmatter = false
 			continue
 		}
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			inFence = !inFence
-			continue
-		}
-		if inFence {
+		if f.inCode(line) {
 			continue
 		}
 		code := inlineCodePattern.FindAllStringIndex(line, -1)

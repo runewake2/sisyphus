@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -32,19 +34,49 @@ const defaultCheckTimeout = 5 * time.Minute
 // reports.
 const outputTailLines = 20
 
+// scriptsSection is the heading of the section at the end of an issue that holds the check scripts.
+const scriptsSection = "Checks"
+
+// interpreters maps the language of the fence of a check script to the program that runs the
+// script file.
+var interpreters = map[string]string{"sh": "sh", "bash": "bash", "nu": "nu", "python": "python3"}
+
+// interpreterList is the languages of interpreters, for messages and docs.
+const interpreterList = "sh, bash, nu, or python"
+
 var (
-	criterionPattern = regexp.MustCompile(`^(\s*)[-*+] \[([ xX])\](?:\s+(.*))?$`)
-	checkLinePattern = regexp.MustCompile(`^(\s*)check:(.*)$`)
+	criterionPattern  = regexp.MustCompile(`^(\s*)[-*+] \[([ xX])\](?:\s+(.*))?$`)
+	checkLinePattern  = regexp.MustCompile(`^(\s*)check:(.*)$`)
+	scriptLinkPattern = regexp.MustCompile(`^\[\[#([^\[\]|#]+)\]\]$`)
+	scriptNamePattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 )
 
-// criterion is one checkbox item of the Acceptance criteria section. line and checkLine are indexes
-// in the body; checkLine is -1 when the item has no check.
+// criterion is one checkbox item of the Acceptance criteria section. Its check is a command or the
+// name of a script, or neither. line and checkLine are indexes in the body; checkLine is -1 when the
+// item has no check.
 type criterion struct {
 	line      int
 	text      string
 	done      bool
 	command   string
+	script    string
 	checkLine int
+}
+
+// key identifies the check of a criterion: its command, or "#" and the name of its script.
+func (c criterion) key() string {
+	if c.script != "" {
+		return "#" + c.script
+	}
+	return c.command
+}
+
+// script is one check script of the Checks section. line is the index of its heading in the body.
+type script struct {
+	name     string
+	language string
+	line     int
+	code     []string
 }
 
 // criteriaProblem is a check line that run-checks cannot use. line is an index in the body.
@@ -89,7 +121,12 @@ func parseCriteria(body []string) ([]criterion, []criteriaProblem) {
 		case criteria[current].checkLine >= 0:
 			problems = append(problems, criteriaProblem{index, "the criterion has more than one check: line"})
 		default:
-			command, err := codeSpan(strings.TrimSpace(match[2]))
+			value := strings.TrimSpace(match[2])
+			if link := scriptLinkPattern.FindStringSubmatch(value); link != nil {
+				criteria[current].script, criteria[current].checkLine = strings.TrimSpace(link[1]), index
+				continue
+			}
+			command, err := codeSpan(value)
 			if err != nil {
 				problems = append(problems, criteriaProblem{index, "the check: line " + err.Error()})
 				continue
@@ -100,12 +137,123 @@ func parseCriteria(body []string) ([]criterion, []criteriaProblem) {
 	return criteria, problems
 }
 
+// parseChecks returns the criteria and the scripts of an issue body, and every problem of their
+// check lines and scripts, also a check that names a script that does not exist.
+func parseChecks(body []string) ([]criterion, map[string]script, []criteriaProblem) {
+	criteria, problems := parseCriteria(body)
+	scripts, scriptProblems := parseScripts(body)
+	problems = append(problems, scriptProblems...)
+	for _, c := range criteria {
+		if c.script != "" {
+			if _, ok := scripts[c.script]; !ok {
+				problems = append(problems, criteriaProblem{c.checkLine, fmt.Sprintf("the check [[#%s]] names no script: add a heading \"### %s\" with a code block to the %s section", c.script, c.script, scriptsSection)})
+			}
+		}
+	}
+	slices.SortStableFunc(problems, func(a, b criteriaProblem) int { return a.line - b.line })
+	return criteria, scripts, problems
+}
+
+// parseScripts returns the scripts of the Checks section of body: the first level-2 heading
+// "Checks". Each "###" heading below it names one script, and holds exactly one fenced code block,
+// whose language selects the interpreter.
+func parseScripts(body []string) (map[string]script, []criteriaProblem) {
+	start, end := -1, len(body)
+	var outer fence
+	for i, line := range body {
+		if outer.inCode(line) {
+			continue
+		}
+		match := headingPattern.FindStringSubmatch(line)
+		if match == nil || headingLevel(line) > 2 {
+			continue
+		}
+		if start >= 0 {
+			end = i
+			break
+		}
+		if headingLevel(line) == 2 && strings.EqualFold(match[1], scriptsSection) {
+			start = i
+		}
+	}
+	scripts := map[string]script{}
+	if start < 0 {
+		return scripts, nil
+	}
+	var problems []criteriaProblem
+	add := func(line int, format string, args ...any) {
+		problems = append(problems, criteriaProblem{line, fmt.Sprintf(format, args...)})
+	}
+	var current *script
+	finish := func() {
+		if current == nil {
+			return
+		}
+		if current.language == "" {
+			add(current.line, "the script %q has no code block below its heading", current.name)
+		} else if _, taken := scripts[current.name]; taken {
+			add(current.line, "the script name %q is used twice in the %s section", current.name, scriptsSection)
+		} else {
+			scripts[current.name] = *current
+		}
+		current = nil
+	}
+	var f fence
+	blockStart, blockCount := -1, 0
+	for i := start + 1; i < end; i++ {
+		line := body[i]
+		wasOpen := f.open()
+		inCode := f.inCode(line)
+		switch {
+		case !wasOpen && inCode:
+			blockStart = i
+			if current == nil {
+				add(i, "the code block in the %s section is not below a \"### <script-name>\" heading", scriptsSection)
+				continue
+			}
+			if blockCount++; blockCount > 1 {
+				add(i, "the script %q has more than one code block", current.name)
+				continue
+			}
+			info := strings.Fields(strings.TrimLeft(strings.TrimSpace(line), "`~"))
+			language := ""
+			if len(info) > 0 {
+				language = info[0]
+			}
+			if _, ok := interpreters[language]; !ok {
+				add(i, "the script %q has the language %q: use %s", current.name, language, interpreterList)
+				language = "?"
+			}
+			current.language = language
+		case wasOpen && !f.open():
+			blockStart = -1
+		case inCode:
+			if current != nil && blockCount == 1 && current.language != "?" {
+				current.code = append(current.code, line)
+			}
+		case headingPattern.MatchString(line) && headingLevel(line) == 3:
+			finish()
+			name := headingPattern.FindStringSubmatch(line)[1]
+			if !scriptNamePattern.MatchString(name) {
+				add(i, "the script name %q is not lowercase kebab-case, for example claims-survive-restart", name)
+			}
+			current, blockCount = &script{name: name, line: i}, 0
+		}
+	}
+	if f.open() {
+		add(blockStart, "the code block has no closing fence")
+		current = nil
+	}
+	finish()
+	return scripts, problems
+}
+
 // codeSpan returns the content of text when text is exactly one Markdown code span. A command that
 // holds a backtick goes in a span with a longer run of backticks, as in CommonMark.
 func codeSpan(text string) (string, error) {
 	fence := len(text) - len(strings.TrimLeft(text, "`"))
 	if fence == 0 {
-		return "", errors.New("has no command in backticks, for example check: `go test ./...`")
+		return "", errors.New("has no command in backticks and no script link, for example check: `go test ./...` or check: [[#script-name]]")
 	}
 	ticks := strings.Repeat("`", fence)
 	rest := text[fence:]
@@ -148,17 +296,41 @@ func setDone(body []string, line int, done bool) {
 	body[line] = body[line][:match[4]] + mark + body[line][match[5]:]
 }
 
-// checkResult is the result of one check. Status is pass, fail, timeout, or not-run (with --list).
-// Done is the state of the checkbox before the run.
+// checkResult is the result of one check. Number is the position of its criterion in the Acceptance
+// criteria, from 1, or 0 for a script that --check runs and no criterion names. A check runs Command,
+// or the script Script, in Language, with Lines lines (Code holds them with --list --verbose).
+// Status is pass, fail, timeout, or not-run (with --list). Done is the checkbox before the run.
 type checkResult struct {
+	Number     int    `json:"number"`
 	Criterion  string `json:"criterion"`
-	Command    string `json:"command"`
+	Command    string `json:"command,omitempty"`
+	Script     string `json:"script,omitempty"`
+	Language   string `json:"language,omitempty"`
+	Lines      int    `json:"lines,omitempty"`
+	Code       string `json:"code,omitempty"`
 	Line       int    `json:"line"`
 	Done       bool   `json:"done"`
 	Status     string `json:"status"`
 	ExitCode   int    `json:"exit-code,omitempty"`
 	DurationMS int64  `json:"duration-ms,omitempty"`
 	Output     string `json:"output,omitempty"`
+}
+
+// key identifies the check of a result, as criterion.key does.
+func (r checkResult) key() string {
+	if r.Script != "" {
+		return "#" + r.Script
+	}
+	return r.Command
+}
+
+// label is the check as the text output shows it: the command, or the script with its language and
+// size.
+func (r checkResult) label() string {
+	if r.Script == "" {
+		return r.Command
+	}
+	return fmt.Sprintf("[[#%s]] (%s, %d %s)", r.Script, r.Language, r.Lines, plural(r.Lines, "line", "lines"))
 }
 
 // checksReport is the result of run-checks. Manual is the number of criteria without a check.
@@ -175,25 +347,34 @@ type checksReport struct {
 	Checks  []checkResult `json:"checks"`
 }
 
+// runChecksOptions are the flags of run-checks. criteria and checks select the checks to run: the
+// numbers of criteria and the names of scripts. Without either, every check runs.
 type runChecksOptions struct {
-	dir     string
-	timeout time.Duration
-	list    bool
-	dryRun  bool
+	dir      string
+	timeout  time.Duration
+	list     bool
+	verbose  bool
+	dryRun   bool
+	criteria []int
+	checks   []string
 }
 
-// runChecks runs every check of the issue reference in order, and sets each checkbox to the result
-// of its check. It holds the lock of the repo only to write, because a check can run for minutes.
+// runChecks runs the selected checks of the issue reference in order, and sets the checkbox of each
+// to its result. It holds the lock of the repo only to write, because a check can run for minutes.
 func runChecks(ctx context.Context, root, reference string, o runChecksOptions, progress io.Writer) (checksReport, error) {
 	x := loadIndex(root)
 	name, issue, doc, err := x.load(reference)
 	if err != nil {
 		return checksReport{}, err
 	}
-	criteria, problems := parseCriteria(doc.body)
+	criteria, scripts, problems := parseChecks(doc.body)
 	if len(problems) > 0 {
 		p := problems[0]
 		return checksReport{}, fmt.Errorf("%s:%d: %s. Fix the line, then run the checks again.", relative(root, issue.path), fileLine(doc, p.line), p.problem)
+	}
+	selected, err := selectChecks(criteria, scripts, o)
+	if err != nil {
+		return checksReport{}, err
 	}
 	report := checksReport{Name: name, Path: relative(root, issue.path), Checks: []checkResult{}}
 	report.Dir, err = checkDir(root, o.dir, parseMetadata(doc.get("metadata")))
@@ -201,14 +382,33 @@ func runChecks(ctx context.Context, root, reference string, o runChecksOptions, 
 		return checksReport{}, err
 	}
 	for _, c := range criteria {
-		if c.command == "" {
+		if c.key() == "" {
 			report.Manual++
-			continue
 		}
-		result := checkResult{Criterion: c.text, Command: c.command, Line: fileLine(doc, c.line), Done: c.done, Status: "not-run"}
+	}
+	for _, result := range selected {
+		if result.Number > 0 {
+			result.Line = fileLine(doc, criteria[result.Number-1].line)
+		} else {
+			result.Line = fileLine(doc, scripts[result.Script].line)
+		}
+		var argv []string
+		if result.Script != "" {
+			s := scripts[result.Script]
+			result.Language, result.Lines = s.language, len(s.code)
+			if o.list && o.verbose {
+				result.Code = strings.Join(s.code, "\n")
+			}
+		} else {
+			argv = []string{"sh", "-c", result.Command}
+		}
 		if !o.list {
-			fmt.Fprintf(progress, "$ %s\n", c.command)
-			runCheck(ctx, report.Dir, o.timeout, &result)
+			fmt.Fprintf(progress, "$ %s\n", result.label())
+			if result.Script != "" {
+				runScript(ctx, report.Dir, o.timeout, scripts[result.Script], &result)
+			} else {
+				runCheck(ctx, report.Dir, o.timeout, argv, &result)
+			}
 			if ctx.Err() != nil {
 				return checksReport{}, errors.New("The checks were interrupted. No checkbox changed.")
 			}
@@ -217,7 +417,7 @@ func runChecks(ctx context.Context, root, reference string, o runChecksOptions, 
 			} else {
 				report.Failed++
 			}
-			if (result.Status == "pass") != c.done {
+			if result.Number > 0 && (result.Status == "pass") != result.Done {
 				report.Changed++
 			}
 		}
@@ -231,9 +431,63 @@ func runChecks(ctx context.Context, root, reference string, o runChecksOptions, 
 	return report, err
 }
 
+// selectChecks returns a result to fill for each check that o selects, in the order of the file:
+// every criterion with a check, or the criteria with the numbers of --criterion and the criteria
+// whose check is a script of --check. A script of --check that no criterion names runs alone.
+func selectChecks(criteria []criterion, scripts map[string]script, o runChecksOptions) ([]checkResult, error) {
+	all := len(o.criteria) == 0 && len(o.checks) == 0
+	chosen := map[int]bool{}
+	for _, n := range o.criteria {
+		if n < 1 || n > len(criteria) {
+			return nil, fmt.Errorf("--criterion %d does not exist: the issue has %d %s.", n, len(criteria), plural(len(criteria), "criterion", "criteria"))
+		}
+		if criteria[n-1].key() == "" {
+			return nil, fmt.Errorf("--criterion %d has no check: %q.", n, criteria[n-1].text)
+		}
+		chosen[n] = true
+	}
+	var alone []string
+	for _, name := range o.checks {
+		name = strings.TrimPrefix(strings.TrimSuffix(strings.TrimPrefix(name, "[[#"), "]]"), "#")
+		if _, ok := scripts[name]; !ok {
+			return nil, fmt.Errorf("--check %s: the %s section has no script %q. Its scripts are: %s.", name, scriptsSection, name, scriptNames(scripts))
+		}
+		named := false
+		for i, c := range criteria {
+			if c.script == name {
+				chosen[i+1], named = true, true
+			}
+		}
+		if !named && !slices.Contains(alone, name) {
+			alone = append(alone, name)
+		}
+	}
+	var results []checkResult
+	for i, c := range criteria {
+		if c.key() == "" || !all && !chosen[i+1] {
+			continue
+		}
+		results = append(results, checkResult{Number: i + 1, Criterion: c.text, Command: c.command, Script: c.script, Done: c.done, Status: "not-run"})
+	}
+	for _, name := range alone {
+		results = append(results, checkResult{Script: name, Status: "not-run"})
+	}
+	return results, nil
+}
+
+// scriptNames returns the sorted names of scripts, for a message.
+func scriptNames(scripts map[string]script) string {
+	if len(scripts) == 0 {
+		return "none"
+	}
+	names := slices.Sorted(maps.Keys(scripts))
+	return strings.Join(names, ", ")
+}
+
 // writeCheckResults sets the checkboxes of the issue to the results, under the lock of the repo. The
-// issue is read again, because another command can change it while the checks run. The nth result
-// with a command goes to the nth criterion with the same command.
+// issue is read again, because another command can change it while the checks run. A result goes to
+// the criterion with its number when that criterion still has the same check, else to the first
+// other criterion with the same check.
 func writeCheckResults(root, name string, results []checkResult) (string, error) {
 	unlock, err := lockIssues(root)
 	if err != nil {
@@ -247,13 +501,23 @@ func writeCheckResults(root, name string, results []checkResult) (string, error)
 	criteria, _ := parseCriteria(doc.body)
 	used := map[int]bool{}
 	for _, result := range results {
-		for i, c := range criteria {
-			if used[i] || c.command != result.Command {
-				continue
+		if result.Number == 0 {
+			continue
+		}
+		target := -1
+		if n := result.Number - 1; n < len(criteria) && criteria[n].key() == result.key() && !used[n] {
+			target = n
+		} else {
+			for i, c := range criteria {
+				if !used[i] && c.key() == result.key() {
+					target = i
+					break
+				}
 			}
-			used[i] = true
-			setDone(doc.body, c.line, result.Status == "pass")
-			break
+		}
+		if target >= 0 {
+			used[target] = true
+			setDone(doc.body, criteria[target].line, result.Status == "pass")
 		}
 	}
 	if err := doc.save(issue.path); err != nil {
@@ -286,12 +550,35 @@ func checkDir(root, flag string, metadata map[string]string) (string, error) {
 	return dir, nil
 }
 
-// runCheck runs result.Command with sh -c in dir, and records its status, exit code, duration, and,
-// when it fails, the end of its output.
-func runCheck(ctx context.Context, dir string, timeout time.Duration, result *checkResult) {
+// runScript writes the code of s to a temporary file, and runs the file with the interpreter of its
+// language, as runCheck does.
+func runScript(ctx context.Context, dir string, timeout time.Duration, s script, result *checkResult) {
+	program, err := exec.LookPath(interpreters[s.language])
+	if err != nil {
+		result.Status, result.ExitCode = "fail", -1
+		result.Output = fmt.Sprintf("The interpreter %s of the language %s is not installed.", interpreters[s.language], s.language)
+		return
+	}
+	temp, err := os.MkdirTemp("", "sisyphus-check-")
+	if err != nil {
+		result.Status, result.ExitCode, result.Output = "fail", -1, err.Error()
+		return
+	}
+	defer os.RemoveAll(temp)
+	file := filepath.Join(temp, s.name)
+	if err := os.WriteFile(file, []byte(strings.Join(s.code, "\n")+"\n"), 0o600); err != nil {
+		result.Status, result.ExitCode, result.Output = "fail", -1, err.Error()
+		return
+	}
+	runCheck(ctx, dir, timeout, []string{program, file}, result)
+}
+
+// runCheck runs argv in dir, and records its status, exit code, duration, and, when it fails, the
+// end of its output.
+func runCheck(ctx context.Context, dir string, timeout time.Duration, argv []string, result *checkResult) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "sh", "-c", result.Command)
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = dir
 	var output bytes.Buffer
 	cmd.Stdout = &output
@@ -347,9 +634,13 @@ func runChecksCommand(findRoot func() (string, error)) *cobra.Command {
 		Use:   "run-checks <name>",
 		Short: "Run the checks of an issue, and tick the criteria that pass.",
 		Long: "Run the check of each item of the Acceptance criteria section of an issue, in order, and set " +
-			"each checkbox to the result: [x] for a pass, [ ] for a failure. A check is a line " +
-			"\"check: `<command>`\" indented below its item. sisyphus runs the command with sh -c, and exit " +
-			"code 0 is a pass. A criterion without a check does not change.\n\n" +
+			"each checkbox to the result: [x] for a pass, [ ] for a failure. A check is a line indented below " +
+			"its item: \"check: `<command>`\", which sisyphus runs with sh -c, or \"check: [[#<script-name>]]\", " +
+			"which runs the script below the heading \"### <script-name>\" of the " + scriptsSection + " section " +
+			"with the interpreter of its fence language: " + interpreterList + ". Exit code 0 is a pass. A " +
+			"criterion without a check does not change.\n\n" +
+			"--criterion and --check run only some checks, and change only their checkboxes. --list shows " +
+			"the number of each criterion.\n\n" +
 			"A check runs any command that the issue file holds. Read the checks with --list before you run " +
 			"the checks of an issue that you did not write.\n\n" +
 			"The checks run in --dir, else in the directory of the metadata key " + checkDirKey + " (relative " +
@@ -359,6 +650,9 @@ func runChecksCommand(findRoot func() (string, error)) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if o.timeout <= 0 {
 				return errors.New("--timeout must be more than 0, for example 10m.")
+			}
+			if o.verbose && !o.list {
+				return errors.New("--verbose prints the code of the scripts, and needs --list.")
 			}
 			root, err := findRoot()
 			if err != nil {
@@ -391,6 +685,9 @@ func runChecksCommand(findRoot func() (string, error)) *cobra.Command {
 	flags.StringVar(&o.dir, "dir", "", "The directory to run the checks in. Default: the "+checkDirKey+" metadata of the issue, else the repo root.")
 	flags.DurationVar(&o.timeout, "timeout", defaultCheckTimeout, "The time limit of one check. A check that runs longer is stopped and fails.")
 	flags.BoolVar(&o.list, "list", false, "Print the checks and run nothing.")
+	flags.BoolVar(&o.verbose, "verbose", false, "With --list, also print the code of each script.")
+	flags.IntSliceVar(&o.criteria, "criterion", nil, "Run only the check of the criterion with this number, from 1, as --list shows it. Repeatable, or comma-separated.")
+	flags.StringSliceVar(&o.checks, "check", nil, "Run only the script with this name, and set the checkbox of each criterion that names it. Repeatable, or comma-separated.")
 	flags.BoolVar(&o.dryRun, "dry-run", false, "Run the checks, and change no checkbox.")
 	flags.BoolVar(&asJSON, "json", false, "Print the result as JSON.")
 	cmd.MarkFlagsMutuallyExclusive("list", "dry-run")
@@ -401,20 +698,31 @@ func runChecksCommand(findRoot func() (string, error)) *cobra.Command {
 // summary.
 func writeChecksText(out io.Writer, report checksReport, o runChecksOptions) {
 	for _, c := range report.Checks {
+		number := " -"
+		if c.Number > 0 {
+			number = fmt.Sprintf("%2d", c.Number)
+		}
 		if o.list {
 			mark := " "
 			if c.Done {
 				mark = "x"
 			}
-			fmt.Fprintf(out, "[%s] %s\n    check: %s\n", mark, c.Criterion, c.Command)
+			text := c.Criterion
+			if c.Number == 0 {
+				mark, text = "-", "(no criterion names this script)"
+			}
+			fmt.Fprintf(out, "%s. [%s] %s\n      check: %s\n", number, mark, text, c.label())
+			for _, line := range splitLines(c.Code) {
+				fmt.Fprintf(out, "        %s\n", line)
+			}
 			continue
 		}
-		fmt.Fprintf(out, "%-7s %6s  %s\n", c.Status, (time.Duration(c.DurationMS) * time.Millisecond).Round(100*time.Millisecond), c.Command)
+		fmt.Fprintf(out, "%s. %-7s %6s  %s\n", number, c.Status, (time.Duration(c.DurationMS) * time.Millisecond).Round(100*time.Millisecond), c.label())
 		if c.Status == "fail" {
-			fmt.Fprintf(out, "        exit code %d\n", c.ExitCode)
+			fmt.Fprintf(out, "            exit code %d\n", c.ExitCode)
 		}
 		for _, line := range splitLines(c.Output) {
-			fmt.Fprintf(out, "        %s\n", line)
+			fmt.Fprintf(out, "            %s\n", line)
 		}
 	}
 	n := len(report.Checks)

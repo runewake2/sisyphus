@@ -32,8 +32,10 @@ subdirectories:
 - Each `depends-on` entry names one existing issue that is not the issue itself, and the
   dependencies do not come back to the issue.
 - Each `check:` line of the Acceptance criteria section is indented below a checkbox item, is the
-  only check of that item, and holds exactly one command in backticks (see [[issue-format#Checks]]).
-  The problem has the line of the file.
+  only check of that item, and holds exactly one command in backticks or a link `[[#<script>]]` to
+  a script of the Checks section that exists (see [[issue-format#Checks]]). Each script has a
+  lowercase kebab-case name that no other script has, exactly one code block, a closing fence, and
+  the language `sh`, `bash`, `nu`, or `python`. The problem has the line of the file.
 
 A cycle of parents or of dependencies is reported once, on the file of its first issue in sort order,
 as the issues in order: `its dependencies form a cycle: a → b → c → a`.

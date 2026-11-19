@@ -569,6 +569,14 @@ func setSection(doc *document, name, heading, text string, appendText bool) erro
 		return errors.New("The text is empty. Give the text for the section.")
 	}
 	start, _, ok := sectionBounds(doc.body, heading)
+	if !ok && strings.EqualFold(heading, scriptsSection) {
+		// The Checks section is optional, and an issue from before it existed has none.
+		for len(doc.body) > 0 && strings.TrimSpace(doc.body[len(doc.body)-1]) == "" {
+			doc.body = doc.body[:len(doc.body)-1]
+		}
+		doc.body = append(doc.body, "", "## "+scriptsSection, "")
+		start, _, ok = sectionBounds(doc.body, heading)
+	}
 	if !ok || headingLevel(doc.body[start]) < 2 {
 		return fmt.Errorf("Issue '%s' has no section '%s'. Its sections are: %s.", name, heading, strings.Join(sectionNames(doc.body), ", "))
 	}

@@ -415,18 +415,57 @@ func headingLevel(line string) int {
 
 func outsideCodeFences(lines []string) []int {
 	var result []int
-	inFence := false
+	var f fence
 	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			inFence = !inFence
-			continue
-		}
-		if !inFence {
+		if !f.inCode(line) {
 			result = append(result, i)
 		}
 	}
 	return result
+}
+
+// fence follows the fenced code blocks of Markdown as CommonMark does. A block opens with a line of
+// three or more backticks or tildes. It closes only with a line of the same character, at least as
+// long, and nothing else, so that a block can hold a shorter fence, for example in a check script.
+type fence struct {
+	char   byte
+	length int
+}
+
+// inCode reads the next line, and reports whether the line is a fence line or is inside a block.
+func (f *fence) inCode(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	char, n := fenceRun(trimmed)
+	if f.length == 0 {
+		// The info string of a backtick fence cannot hold a backtick; such a line is inline code.
+		if n < 3 || char == '`' && strings.Contains(trimmed[n:], "`") {
+			return false
+		}
+		f.char, f.length = char, n
+		return true
+	}
+	if char == f.char && n >= f.length && strings.TrimSpace(trimmed[n:]) == "" {
+		f.length = 0
+	}
+	return true
+}
+
+// open reports whether a block that a fence line opened is not closed yet.
+func (f *fence) open() bool {
+	return f.length > 0
+}
+
+// fenceRun returns the character and the length of the run of backticks or tildes at the start of
+// text, or 0 when text does not start with one.
+func fenceRun(text string) (byte, int) {
+	if text == "" || text[0] != '`' && text[0] != '~' {
+		return 0, 0
+	}
+	n := 1
+	for n < len(text) && text[n] == text[0] {
+		n++
+	}
+	return text[0], n
 }
 
 func paths(matches []candidate, absolute bool) []string {

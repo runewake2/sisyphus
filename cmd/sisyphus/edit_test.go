@@ -38,7 +38,7 @@ func TestEditFillsTheResolutionOfAClosedIssue(t *testing.T) {
 	r.mustRun("edit", "[[retry-backoff]]", "resolution", "Abandoned. The client already retries.")
 
 	content := r.read("issues/closed/retry-backoff.md")
-	isTrue(t, strings.HasSuffix(content, "## Resolution\n\nAbandoned. The client already retries.\n\n"), content)
+	contains(t, content, "## Resolution\n\nAbandoned. The client already retries.\n\n## Checks\n")
 }
 
 func TestEditAppendReplacesThePlaceholder(t *testing.T) {
@@ -75,7 +75,7 @@ func TestEditReportsAnUnknownSection(t *testing.T) {
 	res := r.run("edit", "retry-backoff", "design", "Text.")
 
 	equal(t, 1, res.exit)
-	contains(t, res.error, "Issue 'retry-backoff' has no section 'design'. Its sections are: Summary, Context, Acceptance criteria, Out of scope, Notes, Resolution.")
+	contains(t, res.error, "Issue 'retry-backoff' has no section 'design'. Its sections are: Summary, Context, Acceptance criteria, Out of scope, Notes, Resolution, Checks.")
 	equal(t, before, r.read("issues/open/retry-backoff.md"))
 }
 

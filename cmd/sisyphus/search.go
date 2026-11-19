@@ -167,14 +167,20 @@ func matchedLines(title string, body []string, terms []string) []lineMatch {
 		if match(strings.ToLower(title)) {
 			matches = append(matches, lineMatch{Section: "title", Text: title})
 		}
-		section, inFence := "", false
+		section, topSection := "", ""
+		var f fence
 		for _, line := range body {
 			trimmed := strings.TrimSpace(line)
-			if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-				inFence = !inFence
+			inFence := f.inCode(line)
+			// A check script is code for run-checks, not text that a search looks for.
+			if inFence && strings.EqualFold(topSection, scriptsSection) {
+				continue
 			}
 			if heading := headingPattern.FindStringSubmatch(line); heading != nil && !inFence {
 				section = heading[1]
+				if headingLevel(line) <= 2 {
+					topSection = heading[1]
+				}
 				if headingLevel(line) == 1 {
 					continue // the title again
 				}

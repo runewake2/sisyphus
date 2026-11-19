@@ -117,7 +117,8 @@ var commandExamples = map[string][]string{
 	"run-checks": {
 		`sisyphus run-checks fix-login-bug --list   # print the checks, and run nothing`,
 		`sisyphus run-checks fix-login-bug --dir ../workspaces/fix-login-bug`,
-		`sisyphus run-checks fix-login-bug --dry-run --json | jq -r '.checks[] | select(.status != "pass") | .command'`,
+		`sisyphus run-checks fix-login-bug --check session-survives-restart`,
+		`sisyphus run-checks fix-login-bug --criterion 2,4 --dry-run`,
 	},
 	"init": {
 		`sisyphus init`,

@@ -866,3 +866,31 @@ func TestRunChecksRunsOnlyWithExecute(t *testing.T) {
 		t.Errorf("the checkbox did not change:\n%s", content)
 	}
 }
+
+func TestRunChecksSelectsOverMCP(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the checks are shell commands")
+	}
+	session := connectedSession(t)
+	dir := t.TempDir()
+	callTool(t, session, "sisyphus_init", map[string]any{"dir": dir})
+	callTool(t, session, "sisyphus_new", map[string]any{"dir": dir, "name": "fix-login-bug"})
+	callTool(t, session, "sisyphus_edit", map[string]any{
+		"dir": dir, "name": "fix-login-bug", "section": "acceptance criteria",
+		"text": "- [ ] One.\n  check: `touch one`\n- [ ] Two.\n  check: [[#two]]\n- [ ] Three.\n  check: `touch three`",
+	})
+	callTool(t, session, "sisyphus_edit", map[string]any{
+		"dir": dir, "name": "fix-login-bug", "section": "checks", "text": "### two\n\n```sh\ntouch two\n```",
+	})
+
+	listed := callTool(t, session, "sisyphus_run_checks", map[string]any{"dir": dir, "name": "fix-login-bug", "check": "two", "verbose": true})
+	if !strings.Contains(listed, `"code": "touch two"`) || strings.Contains(listed, "touch one") {
+		t.Errorf("got %s", listed)
+	}
+	callTool(t, session, "sisyphus_run_checks", map[string]any{"dir": dir, "name": "fix-login-bug", "execute": true, "check": "two", "criterion": "3"})
+	for file, want := range map[string]bool{"one": false, "two": true, "three": true} {
+		if _, err := os.Stat(filepath.Join(dir, file)); (err == nil) != want {
+			t.Errorf("%s ran: %v, want %v", file, err == nil, want)
+		}
+	}
+}

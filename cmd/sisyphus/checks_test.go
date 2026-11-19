@@ -68,7 +68,7 @@ func TestParseCriteriaReportsInvalidCheckLines(t *testing.T) {
 		"check: `true` | the check: line is not indented below a checkbox item such as \"- [ ] <condition>\"",
 		"check: `true` | the check: line is not indented below a checkbox item such as \"- [ ] <condition>\"",
 		"  check: `true` | the criterion has more than one check: line",
-		"  check: true | the check: line has no command in backticks, for example check: `go test ./...`",
+		"  check: true | the check: line has no command in backticks and no script link, for example check: `go test ./...` or check: [[#script-name]]",
 		"  check: `true` and more | the check: line has text after the command; put only the command on the line",
 		"  check: `true | the check: line has no closing `",
 		"  check: `  ` | the check: line has an empty command",
@@ -93,7 +93,8 @@ func TestRunChecksSetsEachCheckboxToItsResult(t *testing.T) {
 	equal(t, 1, res.exit)
 	contains(t, res.error, "$ true\n")
 	contains(t, res.error, "Error: 1 of 2 checks failed.")
-	contains(t, res.output, "exit code 3\n        broken\n")
+	contains(t, res.output, " 2. fail")
+	contains(t, res.output, "exit code 3\n            broken\n")
 	contains(t, res.output, "2 checks: 1 passed, 1 failed. 1 criterion has no check. 2 checkboxes changed in "+path+".")
 	contains(t, r.read(path), "- [x] It passes.\n  check: `true`\n- [ ] It fails.\n  check: `echo broken >&2; exit 3`\n- [ ] A human checks it.\n")
 }
@@ -130,7 +131,7 @@ func TestRunChecksListRunsNothing(t *testing.T) {
 
 	res := r.mustRun("run-checks", "fix-login-bug", "--list")
 
-	equal(t, "[ ] It runs.\n    check: touch ran\n1 check in issues/open/fix-login-bug.md. 1 criterion has no check.\n", res.output)
+	equal(t, " 1. [ ] It runs.\n      check: touch ran\n1 check in issues/open/fix-login-bug.md. 1 criterion has no check.\n", res.output)
 	equal(t, "", res.error)
 	isTrue(t, !r.exists("ran"), "--list ran the check")
 }
@@ -208,4 +209,142 @@ func TestLintReportsAnInvalidCheckLine(t *testing.T) {
 func itoa(n int) string {
 	b, _ := json.Marshal(n)
 	return string(b)
+}
+
+// newIssueWithScripts creates fix-login-bug with criteria and a Checks section that holds scripts.
+func newIssueWithScripts(r *testRepo, criteria, scripts string) string {
+	r.t.Helper()
+	path := newIssueWithCriteria(r, criteria)
+	r.mustRun("edit", "--", "fix-login-bug", "checks", scripts)
+	return path
+}
+
+func TestParseScriptsReadsEachScript(t *testing.T) {
+	body := splitLines("## Acceptance criteria\n\n- [ ] It holds.\n  check: [[#claims-survive-restart]]\n\n" +
+		"## Checks\n\nThe scripts run in the workspace.\n\n### claims-survive-restart\n\n" +
+		"````sh\nset -e\n```\nnot a fence end\n```\necho done\n````\n\n### second\n\n~~~python\nprint(1)\n~~~\n")
+
+	criteria, scripts, problems := parseChecks(body)
+
+	equal(t, 0, len(problems))
+	equal(t, "claims-survive-restart", criteria[0].script)
+	s := scripts["claims-survive-restart"]
+	equal(t, "sh", s.language)
+	equalSlices(t, []string{"set -e", "```", "not a fence end", "```", "echo done"}, s.code)
+	equal(t, "python", scripts["second"].language)
+}
+
+func TestParseScriptsReportsInvalidScripts(t *testing.T) {
+	body := splitLines("## Acceptance criteria\n\n- [ ] One.\n  check: [[#missing]]\n\n## Checks\n\n" +
+		"```sh\ntrue\n```\n" +
+		"### Not Kebab\n\n```sh\ntrue\n```\n" +
+		"### empty\n\ntext only\n" +
+		"### two\n\n```sh\ntrue\n```\n```sh\ntrue\n```\n" +
+		"### ruby-one\n\n```ruby\nputs 1\n```\n" +
+		"### twice\n\n```sh\ntrue\n```\n### twice\n\n```sh\ntrue\n```\n" +
+		"### open\n\n```sh\ntrue\n")
+
+	_, _, problems := parseChecks(body)
+
+	var got []string
+	for _, p := range problems {
+		got = append(got, p.problem)
+	}
+	want := []string{
+		`the check [[#missing]] names no script: add a heading "### missing" with a code block to the Checks section`,
+		`the code block in the Checks section is not below a "### <script-name>" heading`,
+		`the script name "Not Kebab" is not lowercase kebab-case, for example claims-survive-restart`,
+		`the script "empty" has no code block below its heading`,
+		`the script "two" has more than one code block`,
+		`the script "ruby-one" has the language "ruby": use sh, bash, nu, or python`,
+		`the script name "twice" is used twice in the Checks section`,
+		`the code block has no closing fence`,
+	}
+	equalSlices(t, want, got)
+}
+
+func TestOutsideCodeFencesFollowsCommonMark(t *testing.T) {
+	lines := splitLines("a\n````md\n```\nb\n```\n````\nc\n~~~\n```\n~~~~\nd\n``` x ` y\ne\n")
+
+	var outside []string
+	for _, i := range outsideCodeFences(lines) {
+		outside = append(outside, lines[i])
+	}
+
+	equalSlices(t, []string{"a", "c", "d", "``` x ` y", "e"}, outside)
+}
+
+func TestRunChecksRunsAScriptWithItsInterpreter(t *testing.T) {
+	r := newTestRepo(t)
+	path := newIssueWithScripts(r, "- [ ] The script runs.\n  check: [[#writes-a-marker]]\n",
+		"### writes-a-marker\n\n```sh\nset -e\nprintf '%s' \"$0\" > interpreter-arg\ntouch marker\n```")
+
+	res := r.mustRun("run-checks", "fix-login-bug")
+
+	contains(t, res.output, " 1. pass")
+	contains(t, res.output, "[[#writes-a-marker]] (sh, 3 lines)")
+	isTrue(t, r.exists("marker"), "the script did not run in the repo root")
+	isTrue(t, !strings.Contains(r.read("interpreter-arg"), r.root), "the script file is in the repo")
+	contains(t, r.read(path), "- [x] The script runs.")
+}
+
+func TestRunChecksSelectsByCriterionAndByScript(t *testing.T) {
+	r := newTestRepo(t)
+	path := newIssueWithScripts(r, "- [x] One fails.\n  check: `false`\n"+
+		"- [ ] A human checks it.\n"+
+		"- [ ] Three passes.\n  check: `true`\n"+
+		"- [ ] Four runs a script.\n  check: [[#four]]\n",
+		"### four\n\n```sh\ntrue\n```\n\n### alone\n\n```sh\ntouch alone-ran\n```")
+
+	r.mustRun("run-checks", "fix-login-bug", "--criterion", "3")
+	content := r.read(path)
+	contains(t, content, "- [x] One fails.")
+	contains(t, content, "- [x] Three passes.")
+	contains(t, content, "- [ ] Four runs a script.")
+
+	res := r.mustRun("run-checks", "fix-login-bug", "--check", "four", "--check", "alone")
+	contains(t, res.output, " 4. pass")
+	contains(t, res.output, " -. pass")
+	isTrue(t, r.exists("alone-ran"), "the script that no criterion names did not run")
+	contains(t, r.read(path), "- [x] Four runs a script.")
+	contains(t, r.read(path), "- [x] One fails.")
+
+	equal(t, 1, r.run("run-checks", "fix-login-bug", "--criterion", "1").exit)
+	contains(t, r.read(path), "- [ ] One fails.")
+
+	contains(t, r.run("run-checks", "fix-login-bug", "--criterion", "2").error, "--criterion 2 has no check")
+	contains(t, r.run("run-checks", "fix-login-bug", "--criterion", "9").error, "--criterion 9 does not exist")
+	contains(t, r.run("run-checks", "fix-login-bug", "--check", "nope").error, "Its scripts are: alone, four.")
+}
+
+func TestRunChecksListsTheCodeOfScriptsWithVerbose(t *testing.T) {
+	r := newTestRepo(t)
+	newIssueWithScripts(r, "- [ ] It runs.\n  check: [[#marker]]\n", "### marker\n\n```bash\ntouch marker\n```")
+
+	res := r.mustRun("run-checks", "fix-login-bug", "--list", "--verbose")
+
+	equal(t, " 1. [ ] It runs.\n      check: [[#marker]] (bash, 1 line)\n        touch marker\n1 check in issues/open/fix-login-bug.md.\n", res.output)
+	isTrue(t, !r.exists("marker"), "--list ran the script")
+	contains(t, r.run("run-checks", "fix-login-bug", "--verbose").error, "needs --list")
+}
+
+func TestEditCreatesTheChecksSection(t *testing.T) {
+	r := newTestRepo(t)
+	r.mustRun("new", "fix-login-bug")
+	r.write("issues/open/fix-login-bug.md", strings.Replace(r.read("issues/open/fix-login-bug.md"), "## Checks\n", "## Removed\n", 1))
+
+	r.mustRun("edit", "fix-login-bug", "checks", "### marker\n\n```sh\ntrue\n```")
+
+	content := r.read("issues/open/fix-login-bug.md")
+	isTrue(t, strings.HasPrefix(strings.SplitN(content, "\n---\n", 2)[1], "\n# "), "the blank line after the frontmatter is gone")
+	isTrue(t, strings.HasSuffix(content, "\n\n## Checks\n\n### marker\n\n```sh\ntrue\n```\n\n"), content)
+}
+
+func TestLintReportsScriptProblems(t *testing.T) {
+	r := newTestRepo(t)
+	newIssueWithScripts(r, "- [ ] It runs.\n  check: [[#marker]]\n", "### marker\n\n```ruby\nputs 1\n```")
+
+	res := r.run("lint")
+
+	contains(t, res.output, `the script "marker" has the language "ruby"`)
 }
