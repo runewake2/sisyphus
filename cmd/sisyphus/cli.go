@@ -120,8 +120,8 @@ func newCommand(findRoot func() (string, error)) *cobra.Command {
 			}
 			if err := firstError(
 				oneOf("state", state, issues.States),
-				oneOf("priority", priority, priorities),
-				oneOf("effort", effort, efforts),
+				oneOf("priority", priority, issues.Priorities),
+				oneOf("effort", effort, issues.Efforts),
 				resolutionFlag(cmd, resolution),
 			); err != nil {
 				return err
@@ -152,9 +152,9 @@ func newCommand(findRoot func() (string, error)) *cobra.Command {
 	flags := cmd.Flags()
 	flags.StringVarP(&title, "title", "t", "", "Issue title. The default is made from the name.")
 	flags.StringVarP(&state, "state", "s", "open", "The state of the new issue: "+strings.Join(issues.States, ", ")+".")
-	flags.StringVarP(&resolution, "resolution", "r", "", "When the state is closed: "+strings.Join(resolutions, ", ")+". Defaults to completed.")
-	flags.StringVarP(&priority, "priority", "p", "medium", "The priority of the issue: "+strings.Join(priorities, ", ")+".")
-	flags.StringVarP(&effort, "effort", "e", "medium", "The effort of the issue: "+strings.Join(efforts, ", ")+".")
+	flags.StringVarP(&resolution, "resolution", "r", "", "When the state is closed: "+strings.Join(issues.Resolutions, ", ")+". Defaults to completed.")
+	flags.StringVarP(&priority, "priority", "p", "medium", "The priority of the issue: "+strings.Join(issues.Priorities, ", ")+".")
+	flags.StringVarP(&effort, "effort", "e", "medium", "The effort of the issue: "+strings.Join(issues.Efforts, ", ")+".")
 	flags.StringVar(&tags, "tags", "", `Comma-separated tags, for example "bug,scheduler". Built-in: `+strings.Join(builtinTags, ", ")+`; any other tag works too.`)
 	flags.StringVarP(&bookmark, "bookmark", "b", "", "The jj bookmark or git branch of the work on the issue.")
 	flags.StringVarP(&deferredFrom, "deferred-from", "d", "", "Issue name, wikilink, or bookmark that deferred this work.")
@@ -216,13 +216,13 @@ func updateCommand(findRoot func() (string, error)) *cobra.Command {
 		},
 	}
 	flags := cmd.Flags()
-	flags.StringVarP(&resolution, "resolution", "r", "", "When the new state is closed: "+strings.Join(resolutions, ", ")+". Defaults to completed.")
+	flags.StringVarP(&resolution, "resolution", "r", "", "When the new state is closed: "+strings.Join(issues.Resolutions, ", ")+". Defaults to completed.")
 	flags.StringVarP(&bookmark, "bookmark", "b", "", "The jj bookmark or git branch of the work. Set it when work starts.")
 	flags.StringVar(&owner, "owner", "", "The person or agent working on the issue.")
 	flags.StringVar(&approver, "approver", "", "The person or agent who accepts the issue when it closes.")
 	flags.StringVar(&workspace, "workspace", "", "The jj workspace or git worktree where local work on the issue happens. Appended to the issue's workspace history.")
-	flags.StringVar(&priority, "priority", "", "Change the priority: "+strings.Join(priorities, ", ")+".")
-	flags.StringVar(&effort, "effort", "", "Change the effort: "+strings.Join(efforts, ", ")+".")
+	flags.StringVar(&priority, "priority", "", "Change the priority: "+strings.Join(issues.Priorities, ", ")+".")
+	flags.StringVar(&effort, "effort", "", "Change the effort: "+strings.Join(issues.Efforts, ", ")+".")
 	flags.StringVarP(&title, "title", "t", "", "Change the title, in the title field and in the first # heading of the body.")
 	flags.StringVar(&tags, "tags", "", `Replace the tags, comma-separated, for example "bug,scheduler". Built-in: `+strings.Join(builtinTags, ", ")+`; any other tag works too.`)
 	flags.StringVarP(&message, "message", "m", "", "The text of the Resolution section, for an issue that closes: what was done, or why it stopped.")
@@ -556,7 +556,7 @@ func listCommand(findRoot func() (string, error)) *cobra.Command {
 			priorityValues := issuefile.ParseList(priority)
 			if err := firstError(
 				validateEach("state", stateValues, filterStates),
-				validateEach("priority", priorityValues, priorities),
+				validateEach("priority", priorityValues, issues.Priorities),
 			); err != nil {
 				return err
 			}
@@ -607,7 +607,7 @@ func listCommand(findRoot func() (string, error)) *cobra.Command {
 	}
 	flags := cmd.Flags()
 	flags.StringVarP(&state, "state", "s", "", "Comma-separated states to include: "+strings.Join(issues.States, ", ")+", or all. Default: open, in-progress.")
-	flags.StringVarP(&priority, "priority", "p", "", "Comma-separated priorities to include: "+strings.Join(priorities, ", ")+".")
+	flags.StringVarP(&priority, "priority", "p", "", "Comma-separated priorities to include: "+strings.Join(issues.Priorities, ", ")+".")
 	flags.StringVar(&tags, "tags", "", "Comma-separated tags, for example \"bug\"; matches an issue with any of them. Built-in: "+strings.Join(builtinTags, ", ")+".")
 	flags.StringVar(&owner, "owner", "", "Only issues with exactly this owner.")
 	flags.StringVar(&parent, "parent", "", "Only direct sub-issues of this issue.")
@@ -648,7 +648,7 @@ func searchCommand(findRoot func() (string, error)) *cobra.Command {
 			priorityValues := issuefile.ParseList(priority)
 			if err := firstError(
 				validateEach("state", stateValues, filterStates),
-				validateEach("priority", priorityValues, priorities),
+				validateEach("priority", priorityValues, issues.Priorities),
 			); err != nil {
 				return err
 			}
@@ -710,7 +710,7 @@ func searchCommand(findRoot func() (string, error)) *cobra.Command {
 	}
 	flags := cmd.Flags()
 	flags.StringVarP(&state, "state", "s", "", "Comma-separated states to include: "+strings.Join(issues.States, ", ")+", or all. Default: open, in-progress.")
-	flags.StringVarP(&priority, "priority", "p", "", "Comma-separated priorities to include: "+strings.Join(priorities, ", ")+".")
+	flags.StringVarP(&priority, "priority", "p", "", "Comma-separated priorities to include: "+strings.Join(issues.Priorities, ", ")+".")
 	flags.StringVar(&tags, "tags", "", "Comma-separated tags, for example \"bug\"; matches an issue with any of them. Built-in: "+strings.Join(builtinTags, ", ")+".")
 	flags.StringVar(&owner, "owner", "", "Only issues with exactly this owner.")
 	flags.StringVar(&parent, "parent", "", "Only direct sub-issues of this issue.")
@@ -1145,7 +1145,7 @@ func resolutionFlag(cmd *cobra.Command, resolution string) error {
 	if !cmd.Flags().Changed("resolution") {
 		return nil
 	}
-	return oneOf("resolution", resolution, resolutions)
+	return oneOf("resolution", resolution, issues.Resolutions)
 }
 
 func firstError(errs ...error) error {

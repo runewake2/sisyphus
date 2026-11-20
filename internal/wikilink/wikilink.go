@@ -13,7 +13,8 @@ import (
 )
 
 var (
-	linkPattern = regexp.MustCompile(`\[\[([^\[\]\r\n]+)\]\]`)
+	// Pattern matches a wikilink. Its group 1 is the text between the brackets.
+	Pattern = regexp.MustCompile(`\[\[([^\[\]\r\n]+)\]\]`)
 	// InlineCodePattern matches a code span of single backticks, in which a link is text.
 	InlineCodePattern = regexp.MustCompile("`[^`]*`")
 )
@@ -62,7 +63,7 @@ func Find(lines []string) []Found {
 	for _, index := range markdown.OutsideCodeFences(lines) {
 		text := InlineCodePattern.ReplaceAllString(lines[index], "")
 		inTable := strings.HasPrefix(strings.TrimSpace(text), "|")
-		for _, match := range linkPattern.FindAllStringSubmatch(text, -1) {
+		for _, match := range Pattern.FindAllStringSubmatch(text, -1) {
 			found = append(found, Found{Line: index + 1, Link: "[[" + match[1] + "]]", InTable: inTable})
 		}
 	}
@@ -100,7 +101,7 @@ func Rewrite(content string, replace func(target string, inFrontmatter bool) (st
 		code := InlineCodePattern.FindAllStringIndex(line, -1)
 		var rebuilt strings.Builder
 		last := 0
-		for _, match := range linkPattern.FindAllStringSubmatchIndex(line, -1) {
+		for _, match := range Pattern.FindAllStringSubmatchIndex(line, -1) {
 			if slices.ContainsFunc(code, func(span []int) bool { return match[0] >= span[0] && match[0] < span[1] }) {
 				continue
 			}

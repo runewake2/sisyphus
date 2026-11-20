@@ -3,6 +3,8 @@ package tracker
 import (
 	"regexp"
 	"strings"
+
+	"github.com/runewake2/sisyphus/internal/markdown"
 )
 
 // Note is one dated entry of the Notes section of an issue.
@@ -39,9 +41,9 @@ func Notes(body string) []Note {
 		cur, lines = nil, nil
 	}
 	in := false
-	var f fence
+	var f markdown.Fence
 	for _, line := range strings.Split(body, "\n") {
-		code := f.inCode(line)
+		code := f.InCode(line)
 		if !code && strings.HasPrefix(line, "## ") {
 			finish()
 			in = notesHeader.MatchString(line)

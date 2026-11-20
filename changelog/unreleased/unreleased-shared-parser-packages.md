@@ -2,13 +2,14 @@
 
 - Date: 2026-11-20
 - Bookmark: samw/ai/share-parser-libraries
-- Components: cli, issue-files, hephaestus
-- Changelog: The rules that read issue files, Markdown, wikilinks, and acceptance checks are in internal packages that every command of the repo can use. The behavior does not change.
+- Components: cli, issue-files, hephaestus, dash
+- Changelog: The rules that read issue files, Markdown, wikilinks, and acceptance checks are in internal packages that sisyphus, the dash, and hephaestus share. The dash finds issues and reports their problems as sisyphus does.
 
 ## Summary
 
-The parser of issue files and the Markdown rules move from `package main` of `cmd/sisyphus` to
-internal packages, so that the dash and hephaestus can use the same rules.
+The parser of issue files, the Markdown and wikilink rules, the check rules, and the issue index
+move from `package main` of `cmd/sisyphus` to internal packages. The dash and hephaestus use them
+instead of their copies.
 
 ## Changes
 
@@ -33,7 +34,16 @@ internal packages, so that the dash and hephaestus can use the same rules.
   backticks does not change.
 - `cmd/hephaestus`: the boundary test allows the file format packages
   (`TestHephaestusAndSisyphusShareOnlyTheFileFormatPackages`), and checks `cmd/sisyphus-dash` too.
-- `cmd/sisyphus`: uses the packages. The tests of the parser are in their packages.
+- `cmd/sisyphus`: uses the packages.
+- `internal/dash/tracker`: reads the issues with `internal/issues`, `internal/issuefile`,
+  `internal/wikilink`, and `internal/checks`, and has no copy of their rules. The dash now finds an
+  issue by the end of its full name and without regard to case, as sisyphus does. It shows the
+  frontmatter problems of `sisyphus lint`, and it reads a frontmatter value only on its own line,
+  as sisyphus does: a YAML map over more than one line is a problem. An issue always sends a list of
+  tags. The module no longer requires `gopkg.in/yaml.v3`.
+- `internal/issues`: `Problems`, the frontmatter problems that `sisyphus lint` reports, with
+  `Priorities`, `Efforts`, and `Resolutions`, and `OpenDirectory` for an issues directory with
+  another name. `internal/checks`: `ValidScriptName`. `internal/wikilink`: `Pattern`. The tests of the parser are in their packages.
 
 ## Decisions
 
@@ -44,7 +54,8 @@ internal packages, so that the dash and hephaestus can use the same rules.
 
 - Started [[share-parser-libraries]].
 - Closed [[markdown-and-issuefile-packages]], [[wikilink-package]], [[checks-package]], and
-  [[issues-index-package]], and [[hephaestus-uses-wikilink-package]].
+  [[issues-index-package]], [[hephaestus-uses-wikilink-package]], and
+  [[dash-uses-shared-parser]].
 
 ## Notes
 

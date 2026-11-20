@@ -3,10 +3,8 @@
 package tracker
 
 import (
-	"bytes"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -14,7 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
+	"github.com/runewake2/sisyphus/internal/issuefile"
+	"github.com/runewake2/sisyphus/internal/issues"
+	"github.com/runewake2/sisyphus/internal/markdown"
+	"github.com/runewake2/sisyphus/internal/wikilink"
 )
 
 // States are the issue states, in the order that sisyphus list sorts them.
@@ -74,6 +75,7 @@ type Issue struct {
 	Problems []string `json:"problems,omitempty"`
 
 	body     string
+	doc      *issuefile.Document
 	criteria []Criterion
 	scripts  []Script
 }
@@ -122,67 +124,24 @@ type Tracker struct {
 	Events []Event `json:"events"`
 
 	byName map[string]*Issue
-	byFile map[string][]*Issue
+	index  *issues.Index
 }
 
-type frontmatter struct {
-	Title        string         `yaml:"title"`
-	State        string         `yaml:"state"`
-	Resolution   string         `yaml:"resolution"`
-	Priority     string         `yaml:"priority"`
-	Effort       string         `yaml:"effort"`
-	Tags         []string       `yaml:"tags"`
-	Created      string         `yaml:"created"`
-	Closed       string         `yaml:"closed"`
-	Owner        string         `yaml:"owner"`
-	Creator      string         `yaml:"creator"`
-	Approver     string         `yaml:"approver"`
-	Bookmark     string         `yaml:"bookmark"`
-	Workspaces   []string       `yaml:"workspaces"`
-	Metadata     map[string]any `yaml:"metadata"`
-	DeferredFrom string         `yaml:"deferred-from"`
-	Parent       string         `yaml:"parent"`
-	DependsOn    []string       `yaml:"depends-on"`
-	Remote       string         `yaml:"remote"`
-}
-
-// Load reads every issue below root/<state>/ and resolves the links between them.
+// Load reads every issue below root/<state>/ and resolves the links between them, with the rules of
+// sisyphus: the same parser, the same names, and the same ready and blocked states.
 func Load(root string) (*Tracker, error) {
-	t := &Tracker{Root: root, LoadedAt: time.Now(), byName: map[string]*Issue{}, byFile: map[string][]*Issue{}}
+	t := &Tracker{Root: root, LoadedAt: time.Now(), byName: map[string]*Issue{}, index: issues.OpenDirectory(root)}
 	version, err := Signature(root)
 	if err != nil {
 		return nil, err
 	}
 	t.Version = version
-	for _, state := range States {
-		dir := filepath.Join(root, state)
-		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				if os.IsNotExist(err) && path == dir {
-					return fs.SkipDir
-				}
-				return err
-			}
-			if d.IsDir() || !strings.HasSuffix(path, ".md") {
-				return nil
-			}
-			rel, _ := filepath.Rel(dir, path)
-			issue, err := readIssue(path, state, filepath.ToSlash(strings.TrimSuffix(rel, ".md")))
-			if err != nil {
-				return err
-			}
-			issue.Path, _ = filepath.Rel(root, path)
-			t.Issues = append(t.Issues, issue)
-			return nil
-		})
-		if err != nil {
-			return nil, err
-		}
-	}
-	for _, issue := range t.Issues {
+	for _, file := range t.index.All() {
+		doc, err := t.index.Document(file)
+		issue := readIssue(file, doc, err)
+		issue.Path, _ = filepath.Rel(root, file.Path)
+		t.Issues = append(t.Issues, issue)
 		t.byName[issue.Name] = issue
-		base := pathBase(issue.Name)
-		t.byFile[base] = append(t.byFile[base], issue)
 	}
 	t.link()
 	t.sort()
@@ -217,45 +176,27 @@ func Signature(root string) (string, error) {
 	return fmt.Sprintf("%d-%d-%d", count, size, newest.UnixNano()), nil
 }
 
-func readIssue(path, dirState, name string) (*Issue, error) {
-	raw, err := os.ReadFile(path)
+// readIssue returns the issue of file, with the problems that sisyphus lint reports for it.
+func readIssue(file issues.File, doc *issuefile.Document, err error) *Issue {
+	// The web app reads tags without a nil check, so an issue always sends a list.
+	issue := &Issue{Name: file.Name, State: file.State, Title: file.Name, Priority: "medium", Effort: "medium", Tags: []string{}}
 	if err != nil {
-		return nil, err
+		issue.Problems = append(issue.Problems, err.Error())
+		issue.Project, _, _ = strings.Cut(file.Name, "/")
+		return issue
 	}
-	head, body, ok := splitFrontmatter(raw)
-	issue := &Issue{Name: name, State: dirState}
-	if !ok {
-		issue.Problems = append(issue.Problems, "the file has no frontmatter")
-		issue.body = string(raw)
-	} else {
-		issue.body = body
-		var fm frontmatter
-		if err := yaml.Unmarshal(head, &fm); err != nil {
-			issue.Problems = append(issue.Problems, "the frontmatter is not valid YAML: "+err.Error())
-		}
-		issue.apply(fm)
-	}
-	if issue.State != dirState {
-		issue.Problems = append(issue.Problems, fmt.Sprintf("the state is %q, but the file is in %s/", issue.State, dirState))
-		issue.State = dirState
-	}
-	if issue.Title == "" {
-		issue.Title = name
-	}
+	issue.doc = doc
+	issue.body = strings.Join(doc.Body, "\n") + "\n"
+	issue.apply(doc)
+	issue.Problems = append(issue.Problems, issues.Problems(file, doc)...)
 	if issue.Project == "" {
-		issue.Project, _, _ = strings.Cut(name, "/")
+		issue.Project, _, _ = strings.Cut(file.Name, "/")
 	}
-	issue.Tasks, issue.TasksDone = countTasks(issue.body)
-	// The body is the end of the file, so the lines before it give the line numbers of the file.
-	bodyStart := strings.Count(string(raw), "\n") - strings.Count(issue.body, "\n")
-	criteria, scripts, problems := parseChecks(issue.body)
-	for _, s := range scripts {
-		s.Line += bodyStart + 1
-		issue.scripts = append(issue.scripts, s)
-	}
+	issue.Tasks, issue.TasksDone = countTasks(doc.Body)
+	// The body starts after the frontmatter and its two "---" lines.
+	criteria, scripts, problems := readChecks(doc.Body, len(doc.Front)+3)
+	issue.criteria, issue.scripts = criteria, scripts
 	for _, c := range criteria {
-		c.Line += bodyStart + 1
-		issue.criteria = append(issue.criteria, c)
 		if (c.Command != "" || c.Script != "") && c.Status != "cancelled" {
 			issue.Checks++
 			if c.Done {
@@ -266,44 +207,36 @@ func readIssue(path, dirState, name string) (*Issue, error) {
 			}
 		}
 	}
-	for _, p := range problems {
-		issue.Problems = append(issue.Problems, fmt.Sprintf("line %d: %s", bodyStart+p.line+1, p.problem))
-	}
+	issue.Problems = append(issue.Problems, problems...)
 	issue.Words = len(strings.Fields(issue.body))
-	return issue, nil
+	return issue
 }
 
-func (issue *Issue) apply(fm frontmatter) {
-	issue.Title = fm.Title
-	if fm.State != "" {
-		issue.State = fm.State
+func (issue *Issue) apply(doc *issuefile.Document) {
+	if title := doc.Get("title"); title != "" {
+		issue.Title = title
 	}
-	issue.Resolution = fm.Resolution
-	issue.Priority = orDefault(fm.Priority, "medium")
-	issue.Effort = orDefault(fm.Effort, "medium")
-	issue.Tags = fm.Tags
-	issue.Created = issue.date("created", fm.Created)
-	issue.Closed = issue.date("closed", fm.Closed)
-	issue.Owner = fm.Owner
-	issue.Creator = fm.Creator
-	issue.Approver = fm.Approver
-	issue.Bookmark = fm.Bookmark
-	issue.Workspaces = fm.Workspaces
-	issue.Remote = fm.Remote
-	issue.Parent = linkTarget(fm.Parent)
-	issue.DeferredFrom = linkTarget(fm.DeferredFrom)
-	for _, dep := range fm.DependsOn {
-		if target := linkTarget(dep); target != "" {
-			issue.DependsOn = append(issue.DependsOn, target)
-		}
+	issue.Resolution = doc.Get("resolution")
+	issue.Priority = orDefault(doc.Get("priority"), "medium")
+	issue.Effort = orDefault(doc.Get("effort"), "medium")
+	if tags := issuefile.ParseList(doc.Get("tags")); tags != nil {
+		issue.Tags = tags
 	}
-	if len(fm.Metadata) > 0 {
-		issue.Metadata = map[string]string{}
-		for k, v := range fm.Metadata {
-			issue.Metadata[k] = fmt.Sprint(v)
-		}
+	issue.Created = issue.date("created", doc.Get("created"))
+	issue.Closed = issue.date("closed", doc.Get("closed"))
+	issue.Owner = doc.Get("owner")
+	issue.Creator = doc.Get("creator")
+	issue.Approver = doc.Get("approver")
+	issue.Bookmark = doc.Get("bookmark")
+	issue.Workspaces = issuefile.ParseList(doc.Get("workspaces"))
+	issue.Remote = doc.Get("remote")
+	issue.Parent = issues.Name(doc.Get("parent"))
+	issue.DeferredFrom = issues.Name(doc.Get("deferred-from"))
+	issue.DependsOn = issues.ParseDependsOn(doc.Get("depends-on"))
+	if metadata := issuefile.ParseMetadata(doc.Get("metadata")); len(metadata) > 0 {
+		issue.Metadata = metadata
 	}
-	for _, tag := range fm.Tags {
+	for _, tag := range issue.Tags {
 		if p, ok := strings.CutPrefix(tag, "project/"); ok && issue.Project == "" {
 			issue.Project = p
 		}
@@ -336,72 +269,17 @@ func orDefault(s, def string) string {
 	return s
 }
 
-func splitFrontmatter(raw []byte) (head []byte, body string, ok bool) {
-	raw = bytes.TrimPrefix(raw, []byte("\uFEFF"))
-	if !bytes.HasPrefix(raw, []byte("---\n")) && !bytes.HasPrefix(raw, []byte("---\r\n")) {
-		return nil, "", false
-	}
-	rest := raw[bytes.IndexByte(raw, '\n')+1:]
-	for i := 0; i < len(rest); {
-		end := bytes.IndexByte(rest[i:], '\n')
-		line := rest[i:]
-		if end >= 0 {
-			line = rest[i : i+end]
-		}
-		if string(bytes.TrimRight(line, "\r ")) == "---" {
-			next := len(rest)
-			if end >= 0 {
-				next = i + end + 1
-			}
-			return rest[:i], string(rest[next:]), true
-		}
-		if end < 0 {
-			break
-		}
-		i += end + 1
-	}
-	return nil, "", false
-}
+var taskPattern = regexp.MustCompile(`^\s*[-*+] \[([ xX/-])\] `)
 
-var (
-	wikilinkPattern = regexp.MustCompile(`\[\[([^\[\]\r\n]+)\]\]`)
-	taskPattern     = regexp.MustCompile(`(?m)^\s*[-*+] \[([ xX/-])\] `)
-)
-
-// linkTarget returns the target of [[target#heading|text]], or of a bare target, without ".md".
-func linkTarget(reference string) string {
-	r := strings.TrimSpace(reference)
-	r = strings.TrimPrefix(r, "[[")
-	r = strings.TrimSuffix(r, "]]")
-	r, _, _ = strings.Cut(r, "|")
-	r, _, _ = strings.Cut(r, "#")
-	r = strings.TrimSuffix(strings.TrimSpace(r), ".md")
-	for _, state := range States {
-		if i := strings.LastIndex("/"+r, "/issues/"+state+"/"); i >= 0 {
-			return r[i+len("issues/"+state+"/"):]
-		}
-	}
-	return r
-}
-
-func pathBase(name string) string {
-	return name[strings.LastIndex(name, "/")+1:]
-}
-
-// Resolve returns the issue that a link target names: the issue with that full name, or else the
-// one issue with that file name. It returns nil when no issue or more than one issue matches.
+// Resolve returns the issue that a link target names, as sisyphus finds it: the issue with that full
+// name, or else the one issue whose full name ends with the target. It returns nil when no issue or
+// more than one issue matches.
 func (t *Tracker) Resolve(target string) *Issue {
-	target = linkTarget(target)
-	if issue, ok := t.byName[target]; ok {
-		return issue
-	}
-	if strings.Contains(target, "/") {
+	match, found, err := t.index.Match(issues.Name(target))
+	if err != nil || !found {
 		return nil
 	}
-	if matches := t.byFile[target]; len(matches) == 1 {
-		return matches[0]
-	}
-	return nil
+	return t.byName[match.Name]
 }
 
 // Issue returns the issue with this name, in any form that Resolve accepts.
@@ -448,7 +326,7 @@ func (t *Tracker) link() {
 		structural[[2]string{e.To, e.From}] = true
 	}
 	for _, issue := range t.Issues {
-		for _, target := range BodyLinks(issue.body) {
+		for _, target := range BodyLinks(issue.docBody()) {
 			match := t.Resolve(target)
 			if match == nil || match == issue {
 				continue
@@ -462,56 +340,34 @@ func (t *Tracker) link() {
 			}
 		}
 	}
-	openChildren := map[string]bool{}
 	for _, issue := range t.Issues {
 		if parent := t.byName[issue.Parent]; parent != nil {
 			parent.Children = append(parent.Children, issue.Name)
-			if issue.State != "closed" {
-				openChildren[parent.Name] = true
-			}
 		}
 	}
+	waitsOnSubIssues := issues.ParentsWithOpenSubIssues(t.index)
 	for _, issue := range t.Issues {
-		for _, dep := range issue.DependsOn {
-			if match := t.byName[dep]; match != nil && match.State != "closed" {
-				issue.Blocked = true
-			}
-		}
-		issue.Available = issue.State != "closed" && !issue.Blocked && !openChildren[issue.Name]
+		issue.Blocked = issue.doc != nil && issues.IsBlocked(t.index, issue.doc)
+		issue.Available = issue.State != "closed" && !issue.Blocked && !waitsOnSubIssues[issue.Name]
 		sort.Strings(issue.Children)
 	}
 }
 
-// BodyLinks returns the wikilink targets in a Markdown body, outside code spans and fenced code.
-func BodyLinks(body string) []string {
+// BodyLinks returns the targets of the wikilinks in the lines of a Markdown body, outside code, as
+// issue names.
+func BodyLinks(body []string) []string {
 	var targets []string
-	for _, line := range proseLines(body) {
-		for _, m := range wikilinkPattern.FindAllStringSubmatch(line, -1) {
-			if target := linkTarget(m[1]); target != "" {
-				targets = append(targets, target)
-			}
+	for _, found := range wikilink.Find(body) {
+		if target := issues.Name(found.Link); target != "" {
+			targets = append(targets, target)
 		}
 	}
 	return targets
 }
 
-var codeSpanPattern = regexp.MustCompile("`[^`]*`")
-
-// proseLines returns the lines of body outside fenced code blocks, with code spans removed.
-func proseLines(body string) []string {
-	var lines []string
-	var f fence
-	for _, line := range strings.Split(body, "\n") {
-		if f.inCode(line) {
-			continue
-		}
-		lines = append(lines, codeSpanPattern.ReplaceAllString(line, ""))
-	}
-	return lines
-}
-
-func countTasks(body string) (total, done int) {
-	for _, line := range proseLines(body) {
+func countTasks(body []string) (total, done int) {
+	for _, index := range markdown.OutsideCodeFences(body) {
+		line := wikilink.InlineCodePattern.ReplaceAllString(body[index], "")
 		// A cancelled task is not work that remains, so it counts in neither number.
 		if m := taskPattern.FindStringSubmatch(line); m != nil && m[1] != "-" {
 			total++
@@ -546,4 +402,11 @@ func (t *Tracker) sort() {
 		}
 		return a.Name < b.Name
 	})
+}
+
+func (issue *Issue) docBody() []string {
+	if issue.doc == nil {
+		return nil
+	}
+	return issue.doc.Body
 }

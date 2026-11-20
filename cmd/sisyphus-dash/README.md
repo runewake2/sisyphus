@@ -58,7 +58,8 @@ make dev    # API on :8484, Vite with hot reload on :5173
 make test   # go test and svelte-check
 ```
 
-The packages are in `internal/dash/`. `internal/dash/tracker` parses the issue files, resolves
-links, and computes the ready and blocked states with the rules of `sisyphus list --ready` and
-`--blocked`. The sisyphus parser is in `package main`, so it cannot be imported, and
-`sisyphus list --json` leaves out effort, dates, and links.
+The packages are in `internal/dash/`. `internal/dash/tracker` reads the issues with the packages of
+sisyphus: `internal/issues` for the names and the ready and blocked rules, `internal/issuefile` for
+the frontmatter, `internal/wikilink` for links, and `internal/checks` for the acceptance checks. So
+the dashboard shows each issue, and each of its problems, as `sisyphus list` and `sisyphus lint`
+do. `-issues` names the `issues/` directory of a tracker.

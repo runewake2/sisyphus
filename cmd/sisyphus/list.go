@@ -198,7 +198,7 @@ func compareByStatePriorityName(stateA, stateB, priorityA, priorityB, nameA, nam
 	if d := slices.Index(issues.States, stateA) - slices.Index(issues.States, stateB); d != 0 {
 		return d
 	}
-	if d := slices.Index(priorities, priorityA) - slices.Index(priorities, priorityB); d != 0 {
+	if d := slices.Index(issues.Priorities, priorityA) - slices.Index(issues.Priorities, priorityB); d != 0 {
 		return d
 	}
 	return strings.Compare(nameA, nameB)

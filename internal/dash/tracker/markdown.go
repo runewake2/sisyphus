@@ -8,6 +8,9 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/runewake2/sisyphus/internal/checks"
+	"github.com/runewake2/sisyphus/internal/markdown"
+	"github.com/runewake2/sisyphus/internal/wikilink"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
@@ -61,9 +64,9 @@ func (r *Renderer) Sections(t *Tracker, issue *Issue) []Section {
 	}
 	var parts []raw
 	cur := raw{}
-	var f fence
+	var f markdown.Fence
 	for _, line := range strings.Split(issue.body, "\n") {
-		if !f.inCode(line) {
+		if !f.InCode(line) {
 			if m := sectionHeading.FindStringSubmatch(line); m != nil {
 				parts = append(parts, cur)
 				cur = raw{heading: m[1]}
@@ -86,7 +89,7 @@ func (r *Renderer) Sections(t *Tracker, issue *Issue) []Section {
 		s := Section{Heading: p.heading, ID: "s-" + strings.Trim(nonWord.ReplaceAllString(strings.ToLower(p.heading), "-"), "-")}
 		if emptyResidue.MatchString(stripped) {
 			s.Empty = true
-		} else if strings.EqualFold(p.heading, criteriaSection) {
+		} else if strings.EqualFold(p.heading, checks.CriteriaSection) {
 			s.HTML = markResults(markCheckLines(r.Render(t, scriptLinkLine.ReplaceAllString(stripped, "${1}check: `#${2}`"))))
 		} else {
 			s.HTML = r.Render(t, stripped)
@@ -132,15 +135,15 @@ func (r *Renderer) Render(t *Tracker, markdown string) string {
 }
 
 // rewriteWikilinks turns each wikilink outside code into a Markdown link.
-func (r *Renderer) rewriteWikilinks(t *Tracker, markdown string) string {
-	lines := strings.Split(markdown, "\n")
-	var f fence
+func (r *Renderer) rewriteWikilinks(t *Tracker, text string) string {
+	lines := strings.Split(text, "\n")
+	var f markdown.Fence
 	for i, line := range lines {
-		if f.inCode(line) {
+		if f.InCode(line) {
 			continue
 		}
 		lines[i] = outsideCode(line, func(s string) string {
-			return wikilinkPattern.ReplaceAllStringFunc(s, func(m string) string {
+			return wikilink.Pattern.ReplaceAllStringFunc(s, func(m string) string {
 				return r.wikilink(t, m[2:len(m)-2])
 			})
 		})
@@ -237,7 +240,7 @@ func markCheckLines(out string) string {
 	return renderedCheckLine.ReplaceAllStringFunc(out, func(m string) string {
 		sub := renderedCheckLine.FindStringSubmatch(m)
 		code := sub[2]
-		if name, ok := strings.CutPrefix(strings.TrimSuffix(strings.TrimPrefix(code, "<code>"), "</code>"), "#"); ok && scriptNamePattern.MatchString(name) {
+		if name, ok := strings.CutPrefix(strings.TrimSuffix(strings.TrimPrefix(code, "<code>"), "</code>"), "#"); ok && checks.ValidScriptName(name) {
 			return sub[1] + `<span class="check-line" title="sisyphus run-checks runs this script of the Checks section">check <button type="button" class="check-script" data-script="` + name + `">#` + name + `</button></span>` + sub[3]
 		}
 		return sub[1] + `<span class="check-line" title="sisyphus run-checks runs this command and ticks the item when it exits with 0">check ` + code + `</span>` + sub[3]

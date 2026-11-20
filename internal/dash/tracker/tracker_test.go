@@ -24,8 +24,15 @@ const template = `## Summary
 - Completed: tell what was done. Link to the changelog version, for example ` + "`[[0.0.5]]`" + `.>
 `
 
+// write writes an issue file. A frontmatter without priority or effort gets "medium", so that the
+// file is a valid issue for sisyphus lint.
 func write(t *testing.T, root, path, frontmatter, body string) {
 	t.Helper()
+	for _, key := range []string{"priority", "effort"} {
+		if !strings.Contains("\n"+frontmatter, "\n"+key+":") {
+			frontmatter += "\n" + key + ": medium"
+		}
+	}
 	full := filepath.Join(root, path)
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		t.Fatal(err)
@@ -239,5 +246,38 @@ func TestRenderCallout(t *testing.T) {
 	html := NewRenderer("notes").Render(fixture(t), "> [!warning] Careful\n> Body text.")
 	if !strings.Contains(html, `<blockquote class="callout callout-warning"><p class="callout-title">Careful</p>`) {
 		t.Errorf("callout not rendered: %s", html)
+	}
+}
+
+func TestResolveFindsAnIssueAsSisyphusDoes(t *testing.T) {
+	tr := fixture(t)
+	for in, want := range map[string]string{
+		"ci/epic":                     "corp/ci/epic",
+		"EPIC":                        "corp/ci/epic",
+		"issues/open/corp/ci/epic.md": "corp/ci/epic",
+		"same-name":                   "",
+	} {
+		got := ""
+		if issue := tr.Resolve(in); issue != nil {
+			got = issue.Name
+		}
+		if got != want {
+			t.Errorf("Resolve(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestLoadReportsTheFrontmatterProblemsOfSisyphusLint(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "open/fix-login-bug.md", "title: Fix\nstate: open\nmetadata: {note: \"a\"", "# Fix\n")
+	tr, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	issue := tr.Issue("fix-login-bug")
+
+	if len(issue.Problems) != 1 || issue.Problems[0] != "the value of 'metadata' opens a map with '{' and does not close it with '}'" {
+		t.Errorf("problems: %q", issue.Problems)
 	}
 }

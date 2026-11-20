@@ -18,7 +18,7 @@ to those rules needs the same change in the dash. The human asked to move the da
 - Its Svelte front end is in `cmd/sisyphus-dash/web/`. `go:embed` reads only files below the
   directory of the package, so the front end must be below `cmd/sisyphus-dash`.
 - The dash reads the issue files and never writes them. It does not import the packages of
-  sisyphus or of hephaestus.
+  hephaestus.
 - Its issues are in `issues/<state>/dash/`.
 
 ## Alternatives considered
@@ -32,6 +32,6 @@ to those rules needs the same change in the dash. The human asked to move the da
 
 - `go vet ./...` and `go test ./...` at the root also check the dash. CI does not check the front
   end ([[check-dash-front-end-in-ci]]).
-- The module requires `goldmark` and `yaml.v3`, which only the dash uses.
+- The module requires `goldmark`, which only the dash uses.
 - A binary from `go install` has no built front end ([[dash-front-end-for-go-install]]).
 - The parser can move to a package that both commands use ([[share-the-issue-parser-with-dash]]).

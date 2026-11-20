@@ -1,71 +1,14 @@
 package tracker
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
 
-func TestParseCriteriaReadsItemsAndChecks(t *testing.T) {
-	criteria, _, problems := parseChecks("# Fix\n\n## Acceptance criteria\n\n" +
-		"- [ ] The tests pass.\n" +
-		"  check: `go test ./...`\n" +
-		"- [x] A user can log in once.\n" +
-		"* [X] The help has a backtick.\n" +
-		"\n" +
-		"    check: `` grep -q '`' help.txt ``\n" +
-		"```\n- [ ] An item in a code block.\n```\n" +
-		"\n## Notes\n\n- [ ] Not a criterion.\n  check: `false`\n")
-
-	if len(problems) != 0 {
-		t.Errorf("problems: %v", problems)
-	}
-	want := []Criterion{
-		{Text: "The tests pass.", Status: "todo", Command: "go test ./...", Line: 4},
-		{Text: "A user can log in once.", Done: true, Status: "done", Line: 6},
-		{Text: "The help has a backtick.", Done: true, Status: "done", Command: "grep -q '`' help.txt", Line: 7},
-	}
-	if len(criteria) != len(want) {
-		t.Fatalf("got %+v", criteria)
-	}
-	for i := range want {
-		if criteria[i] != want[i] {
-			t.Errorf("criterion %d: got %+v, want %+v", i, criteria[i], want[i])
-		}
-	}
-}
-
-func TestParseCriteriaReportsTheProblemsOfSisyphusLint(t *testing.T) {
-	body := "## Acceptance criteria\n\n" +
-		"check: `true`\n" +
-		"- [ ] Two.\n  check: `true`\n  check: `true`\n" +
-		"- [ ] Three.\n  check: true\n" +
-		"- [ ] Four.\n  check: `true` and more\n" +
-		"- [ ] Five.\n  check: `true\n" +
-		"- [ ] Six.\n  check: `  `\n"
-
-	_, _, problems := parseChecks(body)
-
-	want := []string{
-		"the check: line is not indented below a checkbox item",
-		"the criterion has more than one check: line",
-		"the check: line has no command in backticks and no script link",
-		"the check: line has text after the command",
-		"the check: line has no closing `",
-		"the check: line has an empty command",
-	}
-	if len(problems) != len(want) {
-		t.Fatalf("got %+v", problems)
-	}
-	for i, w := range want {
-		if !strings.HasPrefix(problems[i].problem, w) {
-			t.Errorf("problem %d: got %q, want %q", i, problems[i].problem, w)
-		}
-	}
-}
-
 func TestAnIssueCountsItsChecksAndReportsBadLines(t *testing.T) {
 	root := t.TempDir()
-	write(t, root, "open/web/fix.md", "title: Fix\nstate: open", "# Fix\n\n## Acceptance criteria\n\n"+
+	write(t, root, "open/web/fix.md", "title: Fix\nstate: open\npriority: high\neffort: small", "# Fix\n\n## Acceptance criteria\n\n"+
 		"- [x] It builds.\n  check: `go build ./...`\n"+
 		"- [ ] The tests pass.\n  check: `go test ./...`\n"+
 		"- [ ] A human checks it.\n"+
@@ -79,10 +22,10 @@ func TestAnIssueCountsItsChecksAndReportsBadLines(t *testing.T) {
 	if issue.Checks != 2 || issue.ChecksDone != 1 || issue.Tasks != 3 {
 		t.Errorf("checks %d/%d, tasks %d", issue.ChecksDone, issue.Checks, issue.Tasks)
 	}
-	if got := issue.Criteria()[1]; got.Line != 12 || got.Command != "go test ./..." {
+	if got := issue.Criteria()[1]; got.Line != 14 || got.Command != "go test ./..." {
 		t.Errorf("got %+v", got)
 	}
-	if len(issue.Problems) != 1 || !strings.HasPrefix(issue.Problems[0], "line 15: the check: line is not indented") {
+	if len(issue.Problems) != 1 || !strings.HasPrefix(issue.Problems[0], "line 17: the check: line is not indented") {
 		t.Errorf("problems: %v", issue.Problems)
 	}
 }
@@ -108,38 +51,9 @@ func TestCheckLinesRenderAsCommands(t *testing.T) {
 	}
 }
 
-func TestParseScriptsMatchesSisyphus(t *testing.T) {
-	body := "## Acceptance criteria\n\n- [ ] It holds.\n  check: [[#claims-survive-restart]]\n- [ ] Missing.\n  check: [[#missing]]\n\n" +
-		"## Checks\n\n### claims-survive-restart\n\n````sh\nset -e\n```\nnot an end\n```\necho done\n````\n\n" +
-		"### Not Kebab\n\n```sh\ntrue\n```\n### ruby-one\n\n```ruby\nputs 1\n```\n### empty\n\ntext\n"
-
-	criteria, scripts, problems := parseChecks(body)
-
-	if criteria[0].Script != "claims-survive-restart" || criteria[0].Command != "" {
-		t.Errorf("criterion: %+v", criteria[0])
-	}
-	if len(scripts) != 3 || scripts[0] != (Script{Name: "claims-survive-restart", Language: "sh", Lines: 5, Line: 9}) || scripts[2].Language != "ruby" {
-		t.Errorf("scripts: %+v", scripts)
-	}
-	want := []string{
-		"the check [[#missing]] names no script",
-		`the script name "Not Kebab" is not lowercase kebab-case`,
-		`the script "ruby-one" has the language "ruby"`,
-		`the script "empty" has no code block below its heading`,
-	}
-	if len(problems) != len(want) {
-		t.Fatalf("problems: %+v", problems)
-	}
-	for i, w := range want {
-		if !strings.HasPrefix(problems[i].problem, w) {
-			t.Errorf("problem %d: got %q, want %q", i, problems[i].problem, w)
-		}
-	}
-}
-
 func TestAScriptCheckCountsAsACheck(t *testing.T) {
 	root := t.TempDir()
-	write(t, root, "open/web/fix.md", "title: Fix\nstate: open", "# Fix\n\n## Acceptance criteria\n\n"+
+	write(t, root, "open/web/fix.md", "title: Fix\nstate: open\npriority: high\neffort: small", "# Fix\n\n## Acceptance criteria\n\n"+
 		"- [x] It restarts.\n  check: [[#restart]]\n\n## Checks\n\n### restart\n\n```sh\ntrue\n```\n")
 	tr, err := Load(root)
 	if err != nil {
@@ -150,7 +64,7 @@ func TestAScriptCheckCountsAsACheck(t *testing.T) {
 	if issue.Checks != 1 || issue.ChecksDone != 1 || len(issue.Problems) != 0 {
 		t.Errorf("checks %d/%d, problems %v", issue.ChecksDone, issue.Checks, issue.Problems)
 	}
-	if s := issue.Scripts(); len(s) != 1 || s[0].Line != 15 {
+	if s := issue.Scripts(); len(s) != 1 || s[0].Line != 17 {
 		t.Errorf("scripts: %+v", s)
 	}
 }
@@ -172,30 +86,9 @@ func TestAScriptLinkRendersAsAButton(t *testing.T) {
 	}
 }
 
-func TestParseCriteriaReadsStatusesAndResultsAsSisyphusWritesThem(t *testing.T) {
-	criteria, _, problems := parseChecks("## Acceptance criteria\n\n" +
-		"- [/] It builds. [failed:: 2026-11-02] [last-run:: 2026-11-20] 📅 2026-12-01\n  check: `go build`\n" +
-		"- [-] It was dropped. ❌ 2026-11-03\n  check: `true`\n" +
-		"- [x] It writes `[failed:: <date>]`. [last-run:: 2026-11-20] ✅ 2026-11-01\n  check: `true`\n")
-
-	if len(problems) != 0 {
-		t.Fatalf("problems: %v", problems)
-	}
-	want := []Criterion{
-		{Text: "It builds. 📅 2026-12-01", Status: "in-progress", Command: "go build", Line: 2, FailingSince: "2026-11-02", LastRun: "2026-11-20"},
-		{Text: "It was dropped. ❌ 2026-11-03", Status: "cancelled", Command: "true", Line: 4},
-		{Text: "It writes `[failed:: <date>]`.", Done: true, Status: "done", Command: "true", Line: 6, PassingSince: "2026-11-01", LastRun: "2026-11-20"},
-	}
-	for i := range want {
-		if criteria[i] != want[i] {
-			t.Errorf("criterion %d: got %+v, want %+v", i, criteria[i], want[i])
-		}
-	}
-}
-
 func TestAnIssueCountsFailingChecksAndLeavesOutCancelledOnes(t *testing.T) {
 	root := t.TempDir()
-	write(t, root, "open/web/fix.md", "title: Fix\nstate: open", "# Fix\n\n## Acceptance criteria\n\n"+
+	write(t, root, "open/web/fix.md", "title: Fix\nstate: open\npriority: high\neffort: small", "# Fix\n\n## Acceptance criteria\n\n"+
 		"- [ ] It builds. [failed:: 2026-11-02] [last-run:: 2026-11-20]\n  check: `go build`\n"+
 		"- [-] It was dropped.\n  check: `true`\n"+
 		"- [ ] It never ran.\n  check: `true`\n"+
@@ -243,12 +136,43 @@ func TestStatusesAndResultsRenderInTheCriteria(t *testing.T) {
 
 func TestATrackerWithoutLinksHasNoNullEdges(t *testing.T) {
 	root := t.TempDir()
-	write(t, root, "open/web/fix.md", "title: Fix\nstate: open", "# Fix\n")
+	write(t, root, "open/web/fix.md", "title: Fix\nstate: open\npriority: high\neffort: small", "# Fix\n")
 	tr, err := Load(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if tr.Edges == nil {
 		t.Error("edges is nil, so the JSON has null")
+	}
+}
+
+func TestReadChecksGivesFileLinesStatusesAndProblems(t *testing.T) {
+	body := []string{
+		"## Acceptance criteria", "",
+		"- [x] It passes. ✅ 2026-11-01 [last-run:: 2026-11-02]", "  check: `true`",
+		"- [/] It runs. [failed:: 2026-11-02]", "  check: [[#second]]",
+		"- [-] It was dropped.",
+		"- [ ] It is checked by hand.", "  check: [[#missing]]",
+		"", "## Checks", "",
+		"### second", "", "```sh", "true", "false", "```",
+		"### first", "", "```nu", "true", "```",
+	}
+
+	criteria, scripts, problems := readChecks(body, 10)
+
+	want := []Criterion{
+		{Text: "It passes.", Done: true, Status: "done", Command: "true", Line: 12, PassingSince: "2026-11-01", LastRun: "2026-11-02"},
+		{Text: "It runs.", Status: "in-progress", Script: "second", Line: 14, FailingSince: "2026-11-02"},
+		{Text: "It was dropped.", Status: "cancelled", Line: 16},
+		{Text: "It is checked by hand.", Status: "todo", Script: "missing", Line: 17},
+	}
+	if !slices.Equal(want, criteria) {
+		t.Errorf("criteria:\n%+v\nwant\n%+v", criteria, want)
+	}
+	if want := []Script{{Name: "second", Language: "sh", Lines: 2, Line: 22}, {Name: "first", Language: "nu", Lines: 1, Line: 28}}; !slices.Equal(want, scripts) {
+		t.Errorf("scripts: %+v", scripts)
+	}
+	if len(problems) != 1 || !strings.HasPrefix(problems[0], "line 18: the check [[#missing]] names no script") {
+		t.Errorf("problems: %q", problems)
 	}
 }

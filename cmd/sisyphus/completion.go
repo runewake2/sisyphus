@@ -139,9 +139,9 @@ func addCompletions(root *cobra.Command, findRoot func() (string, error)) {
 		multiple := slices.Contains(filterCommands, cmd.Name())
 		values := map[string][]string{
 			"state":      issues.States,
-			"priority":   priorities,
-			"effort":     efforts,
-			"resolution": resolutions,
+			"priority":   issues.Priorities,
+			"effort":     issues.Efforts,
+			"resolution": issues.Resolutions,
 			"color":      {"auto", "always", "never"},
 		}
 		if multiple {

@@ -59,7 +59,7 @@ func lintRepo(root string) lintResult {
 			add(file, 0, "the file cannot be read: %s", err)
 			continue
 		}
-		for _, problem := range issueProblems(issue, doc) {
+		for _, problem := range issues.Problems(issue, doc) {
 			add(file, 0, "%s", problem)
 		}
 		_, _, criteriaProblems := checks.Parse(doc.Body)

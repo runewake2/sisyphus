@@ -329,6 +329,11 @@ func ParseScripts(body []string) (map[string]Script, []Problem) {
 	return scripts, problems
 }
 
+// ValidScriptName reports whether name is a valid name of a check script: lowercase kebab-case.
+func ValidScriptName(name string) bool {
+	return scriptNamePattern.MatchString(name)
+}
+
 // CodeSpan returns the content of text when text is exactly one Markdown code span. A command that
 // holds a backtick goes in a span with a longer run of backticks, as in CommonMark.
 func CodeSpan(text string) (string, error) {

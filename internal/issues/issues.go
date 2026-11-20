@@ -3,6 +3,7 @@
 package issues
 
 import (
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -19,6 +20,13 @@ import (
 
 // States are the issue states, in the order of their directories in messages.
 var States = []string{"open", "in-progress", "closed"}
+
+// Resolutions, Priorities, and Efforts are the values of the enum fields of an issue.
+var (
+	Resolutions = []string{"completed", "abandoned"}
+	Priorities  = []string{"critical", "high", "medium", "low"}
+	Efforts     = []string{"small", "medium", "large", "x-large"}
+)
 
 var (
 	namePattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+){1,5}$`)
@@ -73,6 +81,8 @@ func hasSuffixFold(s, suffix string) bool {
 // after its first read: build a new one to see them.
 type Index struct {
 	Root string
+	// dir is the issues directory: Root/issues, or the directory of OpenDirectory.
+	dir string
 	// Trace, when it is not nil, gets the path of each directory and file before the index reads it.
 	Trace  func(path string)
 	issues []File
@@ -138,11 +148,20 @@ func (x *Index) Preload(issues []File, withBody bool) {
 	}
 }
 
+// OpenDirectory returns the index of the issues directory dir, which can have another name than
+// "issues". Root is the parent of dir.
+func OpenDirectory(dir string) *Index {
+	x := NewIndex(filepath.Dir(dir))
+	x.dir = dir
+	return x
+}
+
 // NewIndex returns the index of the tracker at root. It reads the state directories only when a
 // method needs them.
 func NewIndex(root string) *Index {
 	return &Index{
 		Root:    root,
+		dir:     filepath.Join(root, "issues"),
 		exact:   map[string][]File{},
 		shorter: map[string][]File{},
 		docs:    map[string]loadedDocument{},
@@ -158,7 +177,7 @@ func (x *Index) walk() {
 	}
 	x.walked = true
 	for _, state := range States {
-		directory := filepath.Join(x.Root, "issues", state)
+		directory := filepath.Join(x.dir, state)
 		x.trace(directory)
 		_ = filepath.WalkDir(directory, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil || entry.IsDir() || !hasSuffixFold(entry.Name(), ".md") {
@@ -196,7 +215,7 @@ func (x *Index) Exact(name string) []File {
 	}
 	var found []File
 	for _, state := range States {
-		path := FilePath(x.Root, state, name)
+		path := filepath.Join(x.dir, state, filepath.FromSlash(name)+".md")
 		if fileExists(path) {
 			found = append(found, File{State: state, Path: path, Name: name})
 		}
@@ -373,4 +392,85 @@ func ParentsWithOpenSubIssues(x *Index) map[string]bool {
 		}
 	}
 	return parents
+}
+
+// keyPrefix reports whether line starts like a frontmatter field: a key of letters, "_" or "-",
+// then a colon.
+func keyPrefix(line string) bool {
+	key, _, ok := strings.Cut(line, ":")
+	return ok && key != "" && strings.Trim(key, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_-") == ""
+}
+
+// Problems returns what is wrong with an issue file that sisyphus could read: frontmatter
+// lines that sisyphus cannot read as one "key: value" field, values that open a quote, a list, or a
+// map and do not close it, a state field that does not match the state directory, and enum fields
+// with a value that is not valid. It does not check relationships or wikilinks; sisyphus lint does.
+func Problems(issue File, doc *issuefile.Document) []string {
+	var problems []string
+	for _, line := range doc.Front {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if !keyPrefix(line) {
+			problems = append(problems, fmt.Sprintf("the frontmatter line %q is not a \"key: value\" field", line))
+			continue
+		}
+		f, ok := issuefile.ParseField(line)
+		if !ok {
+			problems = append(problems, fmt.Sprintf("the frontmatter line %q has a value that sisyphus cannot read", line))
+			continue
+		}
+		if problem := valueProblem(f.Value); problem != "" {
+			problems = append(problems, fmt.Sprintf("the value of '%s' %s", f.Key, problem))
+		}
+	}
+	if recorded := doc.Get("state"); recorded != issue.State {
+		problems = append(problems, fmt.Sprintf("its state field is '%s', but it is in issues/%s/", recorded, issue.State))
+	}
+	for _, field := range []struct {
+		key     string
+		choices []string
+		empty   bool
+	}{
+		{"priority", Priorities, false},
+		{"effort", Efforts, false},
+		{"resolution", Resolutions, true},
+	} {
+		value := doc.Get(field.key)
+		if value == "" && field.empty {
+			continue
+		}
+		if !slices.Contains(field.choices, value) {
+			problems = append(problems, fmt.Sprintf("its %s '%s' is not one of: %s", field.key, value, strings.Join(field.choices, ", ")))
+		}
+	}
+	return problems
+}
+
+// valueProblem checks the shape of one frontmatter value: a double-quoted value must be a valid
+// string, and a value that opens a quote, a flow list, or a flow map must close it.
+func valueProblem(value string) string {
+	switch {
+	case value == "":
+		return ""
+	case strings.HasPrefix(value, `"`):
+		var unquoted string
+		if len(value) < 2 || !strings.HasSuffix(value, `"`) || json.Unmarshal([]byte(value), &unquoted) != nil {
+			return "is not a valid double-quoted string"
+		}
+	case strings.HasPrefix(value, "'"):
+		if len(value) < 2 || !strings.HasSuffix(value, "'") {
+			return "opens a single quote and does not close it"
+		}
+	case strings.HasPrefix(value, "["):
+		if !strings.HasSuffix(value, "]") {
+			return "opens a list with '[' and does not close it with ']'"
+		}
+	case strings.HasPrefix(value, "{"):
+		if !strings.HasSuffix(value, "}") {
+			return "opens a map with '{' and does not close it with '}'"
+		}
+	}
+	return ""
 }

@@ -23,9 +23,6 @@ import (
 )
 
 var (
-	resolutions = []string{"completed", "abandoned"}
-	priorities  = []string{"critical", "high", "medium", "low"}
-	efforts     = []string{"small", "medium", "large", "x-large"}
 	// builtinTags are suggested in the template and in --help. Tags stay free-form: these are not enforced.
 	builtinTags = []string{"bug", "feature"}
 )
@@ -366,13 +363,13 @@ func updateIssue(root, reference, state string, o updateOptions, warnings io.Wri
 		doc.Set("approver", *o.approver)
 	}
 	if o.priority != nil {
-		if err := oneOf("priority", *o.priority, priorities); err != nil {
+		if err := oneOf("priority", *o.priority, issues.Priorities); err != nil {
 			return "", err
 		}
 		doc.Set("priority", *o.priority)
 	}
 	if o.effort != nil {
-		if err := oneOf("effort", *o.effort, efforts); err != nil {
+		if err := oneOf("effort", *o.effort, issues.Efforts); err != nil {
 			return "", err
 		}
 		doc.Set("effort", *o.effort)

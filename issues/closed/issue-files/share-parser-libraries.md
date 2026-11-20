@@ -1,12 +1,12 @@
 ---
 title: "Share the issue parser and the wikilink resolver as internal packages"
-state: in-progress     # open | in-progress | closed. Must match the directory of the file.
-resolution:            # completed | abandoned. Set this only when state is closed.
+state: closed          # open | in-progress | closed. Must match the directory of the file.
+resolution: completed  # completed | abandoned. Set this only when state is closed.
 priority: medium       # critical | high | medium | low
 effort: x-large        # small | medium | large | x-large
 tags: [feature, issue-files, dash, hephaestus] # The components that the work touches, for example [widget-scheduler, plan]
 created: 2026-11-20
-closed:                # YYYY-MM-DD. Set this only when state is closed.
+closed: 2026-11-20     # YYYY-MM-DD. Set this only when state is closed.
 owner: sisyphus-d5     # The person or agent working on the issue. Cleared when the issue returns to open.
 approver:              # The person or agent who accepts the issue when it closes.
 bookmark: samw/ai/share-parser-libraries # samw/ai/<workspace-name> of the agent that does the work. Set this when work starts.
@@ -22,7 +22,7 @@ remote:                # Optional. A URL: the GitHub issue or Jira ticket that t
 
 ## Summary
 
-<One or two sentences. Tell what must change and why.>
+Move the rules that read the files of a tracker from package main of cmd/sisyphus to internal packages, and make the dash and hephaestus use them instead of their copies.
 
 ## Context
 
@@ -30,15 +30,11 @@ The parser of issue files, the Markdown structure rules, the wikilink resolver, 
 
 ## Acceptance criteria
 
-<Each item is one condition that must be true before the issue is complete.
-When a command can verify an item, add a line "check: `<command>`" below the item, indented.
-sisyphus run-checks runs the command and ticks the item when the command exits with 0.>
-
-- [ ] <Condition>
+- [x] Each sub-issue is closed. ✅ 2026-11-20
 
 ## Out of scope
 
-<List related work that this issue does not include. Create a separate issue for each item that someone must do later.>
+- Public packages. The human chose internal/ ([[0005-shared-parser-packages-in-internal]]).
 
 ## Notes
 
@@ -46,9 +42,7 @@ sisyphus run-checks runs the command and ticks the item when the command exits w
 
 ## Resolution
 
-<Complete this section when you close the issue.
-- Completed: tell what was done. Link to the changelog version and the decision records, for example `[[0.0.5]]`.
-- Abandoned: tell why the work stopped. Link to the issue or decision that replaces it, if one exists.>
+Completed in [[unreleased-shared-parser-packages]], in six changes, one for each sub-issue. See [[0005-shared-parser-packages-in-internal]] and [[0006-hephaestus-uses-the-shared-file-format-packages]].
 
 ## Checks
 
