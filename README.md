@@ -154,9 +154,20 @@ your repo, and tells how several agents work together without taking the same is
 `sisyphus dashboard` serves a web dashboard of the issues of the current repo on
 http://127.0.0.1:8484: a backlog, a graph of the work, groups, and statistics. `--port` changes the
 port. The dashboard reads the issue files and never writes them. It is the separate command
-`sisyphus-dash`: install it with `make install` in
-[cmd/sisyphus-dash](cmd/sisyphus-dash/README.md). See
-[docs/sisyphus-dashboard.md](docs/sisyphus-dashboard.md).
+`sisyphus-dash`: `make install` at the root of the repo installs it, with the other commands. See
+[cmd/sisyphus-dash](cmd/sisyphus-dash/README.md) and [docs/sisyphus-dashboard.md](docs/sisyphus-dashboard.md).
+
+## Build from source
+
+The Makefile at the root builds every command into `.bin/`: `sisyphus`, `sisyphus-mcp`,
+`hephaestus`, and `sisyphus-dash`, with the front end of the dashboard (it needs npm).
+
+```bash
+make              # build every command into .bin/
+make install      # go install every command, with the front end of the dashboard
+make test         # go test ./... and the checks of the front end
+make dashboard    # build, then serve the dashboard of this repo
+```
 
 ## Contributing
 

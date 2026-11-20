@@ -16,8 +16,8 @@ import (
 // dashboardBinary is a separate command, so that sisyphus itself has no web server and no front end.
 const dashboardBinary = "sisyphus-dash"
 
-var errDashboardNotInstalled = errors.New(dashboardBinary + " is not installed. Install it with `make install` in " +
-	"cmd/sisyphus-dash of the sisyphus repo, then put it on PATH or beside the sisyphus binary.")
+var errDashboardNotInstalled = errors.New(dashboardBinary + " is not installed. Install it with `make install` at the root " +
+	"of the sisyphus repo, then put it on PATH or beside the sisyphus binary.")
 
 func dashboardCommand(findRoot func() (string, error)) *cobra.Command {
 	var port int

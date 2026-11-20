@@ -1,11 +1,11 @@
 # sisyphus-dash
 
 A web dashboard for a sisyphus issue tracker. A Go server reads the issue files and serves a Svelte
-front end that is embedded in the binary. Run `make` in `cmd/sisyphus-dash/`: the front end must be
-built before `go build`, so a binary from `go install` serves no page.
+front end that is embedded in the binary. Build it with the Makefile at the root of the repo: the
+front end must be built before `go build`, so a binary from `go install` alone serves no page.
 
 ```bash
-make install                         # npm install, vite build, go install
+make install                         # at the repo root: npm ci, vite build, go install of every command
 sisyphus dashboard                   # http://127.0.0.1:8484, the issues of the current repo
 sisyphus dashboard --port 8080
 sisyphus-dash -issues ~/notes/issues -addr :9000
@@ -54,8 +54,9 @@ Obsidian, in the vault that `-vault` names.
 ## Development
 
 ```bash
-make dev    # API on :8484, Vite with hot reload on :5173
-make test   # go test and svelte-check
+make dev         # at the repo root: API on :8484 for this repo, Vite with hot reload on :5173
+make dashboard   # build, then serve the dashboard of this repo
+make test        # go test ./... and svelte-check
 ```
 
 The packages are in `internal/dash/`. `internal/dash/tracker` reads the issues with the packages of
