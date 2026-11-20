@@ -15,6 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/runewake2/sisyphus/internal/checks"
 	"github.com/runewake2/sisyphus/internal/issuefile"
 	"github.com/runewake2/sisyphus/internal/markdown"
 	"golang.org/x/text/unicode/norm"
@@ -571,12 +572,12 @@ func setSection(doc *issuefile.Document, name, heading, text string, appendText 
 		return errors.New("The text is empty. Give the text for the section.")
 	}
 	start, _, ok := markdown.SectionBounds(doc.Body, heading)
-	if !ok && strings.EqualFold(heading, scriptsSection) {
+	if !ok && strings.EqualFold(heading, checks.ScriptsSection) {
 		// The Checks section is optional, and an issue from before it existed has none.
 		for len(doc.Body) > 0 && strings.TrimSpace(doc.Body[len(doc.Body)-1]) == "" {
 			doc.Body = doc.Body[:len(doc.Body)-1]
 		}
-		doc.Body = append(doc.Body, "", "## "+scriptsSection, "")
+		doc.Body = append(doc.Body, "", "## "+checks.ScriptsSection, "")
 		start, _, ok = markdown.SectionBounds(doc.Body, heading)
 	}
 	if !ok || markdown.HeadingLevel(doc.Body[start]) < 2 {

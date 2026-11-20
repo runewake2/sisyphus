@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/runewake2/sisyphus/internal/checks"
 	"github.com/runewake2/sisyphus/internal/issuefile"
 )
 
@@ -60,9 +61,9 @@ func lintRepo(root string) lintResult {
 		for _, problem := range issueProblems(issue, doc) {
 			add(file, 0, "%s", problem)
 		}
-		_, _, criteriaProblems := parseChecks(doc.Body)
+		_, _, criteriaProblems := checks.Parse(doc.Body)
 		for _, p := range criteriaProblems {
-			add(file, fileLine(doc, p.line), "%s", p.problem)
+			add(file, fileLine(doc, p.Line), "%s", p.Message)
 		}
 		if copies := x.exactOf(issue.name); len(copies) > 1 && copies[0].path == issue.path {
 			var paths []string

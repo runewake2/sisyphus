@@ -3,7 +3,7 @@
 - Date: 2026-11-20
 - Bookmark: samw/ai/share-parser-libraries
 - Components: cli, issue-files
-- Changelog: The rules that read issue files, Markdown, and wikilinks are in internal packages that every command of the repo can use. The behavior does not change.
+- Changelog: The rules that read issue files, Markdown, wikilinks, and acceptance checks are in internal packages that every command of the repo can use. The behavior does not change.
 
 ## Summary
 
@@ -20,6 +20,9 @@ internal packages, so that the dash and hephaestus can use the same rules.
 - `internal/wikilink`: `Parse`, `Target`, `Find`, `Rewrite`, `TrimMarkdownExtension`, and the `Set`
   of candidate files with `Match`, `Lookup`, and `All`. `sisyphus rename` rewrites links with
   `Rewrite`.
+- `internal/checks`: `Parse`, `ParseCriteria`, `ParseScripts`, `ReadResults`, `CheckedLine`,
+  `CodeSpan`, `Languages`, and the types `Criterion`, `Script`, `Results`, and `Problem`.
+  `run-checks` keeps the runner, and a test keeps its interpreters and `Languages` the same.
 - `cmd/sisyphus`: uses the packages. The tests of the parser are in their packages.
 
 ## Decisions
@@ -29,7 +32,7 @@ internal packages, so that the dash and hephaestus can use the same rules.
 ## Issues
 
 - Started [[share-parser-libraries]].
-- Closed [[markdown-and-issuefile-packages]] and [[wikilink-package]].
+- Closed [[markdown-and-issuefile-packages]], [[wikilink-package]], and [[checks-package]].
 
 ## Notes
 

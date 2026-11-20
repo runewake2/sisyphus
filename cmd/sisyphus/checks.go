@@ -12,21 +12,17 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/runewake2/sisyphus/internal/checks"
 	"github.com/runewake2/sisyphus/internal/issuefile"
 	"github.com/runewake2/sisyphus/internal/markdown"
-	"github.com/runewake2/sisyphus/internal/wikilink"
 	"github.com/spf13/cobra"
 )
-
-// criteriaSection is the heading of the section whose checkbox items can carry a check.
-const criteriaSection = "Acceptance criteria"
 
 // checkDirKey is the metadata key that sets the working directory of the checks of an issue.
 const checkDirKey = "check-dir"
@@ -38,9 +34,6 @@ const defaultCheckTimeout = 5 * time.Minute
 // reports.
 const outputTailLines = 20
 
-// scriptsSection is the heading of the section at the end of an issue that holds the check scripts.
-const scriptsSection = "Checks"
-
 // interpreters maps the language of the fence of a check script to the commands that can run the
 // script file, in order of preference. A check command runs with the interpreter of sh.
 var interpreters = map[string][][]string{
@@ -51,350 +44,9 @@ var interpreters = map[string][][]string{
 // python3 is often missing.
 var windowsInterpreters = map[string][][]string{"python": {{"py", "-3"}, {"python3"}, {"python"}}}
 
-// interpreterList is the languages of interpreters, for messages and docs.
-const interpreterList = "sh, bash, nu, or python"
-
-var (
-	criterionPattern = regexp.MustCompile(`^(\s*)[-*+] \[([ xX/-])\](?:\s+(.*))?$`)
-	resultField      = regexp.MustCompile(`\s*\[(failed|last-run)::\s*([^\]]*?)\s*\]`)
-	doneDate         = regexp.MustCompile(`\s*✅\x{FE0F}?\s*(\d{4}-\d{2}-\d{2})`)
-	// tasksTail is the run of Tasks fields at the end of a task line, where Tasks reads them.
-	tasksTail         = regexp.MustCompile(`(?:\s+(?:(?:📅|⏳|🛫|➕|✅|❌)\x{FE0F}?\s*\d{4}-\d{2}-\d{2}|[🔺⏫🔼🔽⏬]\x{FE0F}?|(?:🆔|⛔)\x{FE0F}?\s*[\w,-]+))+\s*$`)
-	checkLinePattern  = regexp.MustCompile(`^(\s*)check:(.*)$`)
-	scriptLinkPattern = regexp.MustCompile(`^\[\[#([^\[\]|#]+)\]\]$`)
-	scriptNamePattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
-)
-
-// criterion is one checkbox item of the Acceptance criteria section. Its check is a command or the
-// name of a script, or neither. line and checkLine are indexes in the body; checkLine is -1 when the
-// item has no check. status is the character in the box: ' ', 'x', '/' (in progress), or '-'
-// (cancelled). text leaves out the result fields that run-checks writes.
-type criterion struct {
-	line      int
-	text      string
-	status    byte
-	done      bool
-	command   string
-	script    string
-	checkLine int
-	results   resultFields
-}
-
-// resultFields are the results that run-checks keeps on a criterion line: the date that the check
-// started to pass (the Tasks done date ✅), the date that it started to fail ([failed:: …]), and the
-// date of the last run ([last-run:: …]).
-type resultFields struct {
-	passingSince, failingSince, lastRun string
-}
-
-// cancelled reports whether the criterion has the Tasks status cancelled, which run-checks skips.
-func (c criterion) cancelled() bool {
-	return c.status == '-'
-}
-
-// readResults returns the result fields of the text of a criterion, and the text without them. A
-// field in inline code is text, for example in a criterion about the fields.
-func readResults(text string) (resultFields, string) {
-	var r resultFields
-	text = withoutResultFields(text, func(name, value string) {
-		if name == "failed" {
-			r.failingSince = value
-		} else {
-			r.lastRun = value
-		}
-	})
-	if tail := tasksTail.FindString(text); tail != "" {
-		if m := doneDate.FindStringSubmatch(tail); m != nil {
-			r.passingSince = m[1]
-		}
-		text = text[:len(text)-len(tail)] + doneDate.ReplaceAllString(tail, "")
-	}
-	return r, strings.TrimSpace(text)
-}
-
-// withoutResultFields returns text without the result fields outside its code spans, and calls
-// found with the name and the value of each field that it removes.
-func withoutResultFields(text string, found func(name, value string)) string {
-	var b strings.Builder
-	last := 0
-	remove := func(part string) string {
-		for _, m := range resultField.FindAllStringSubmatch(part, -1) {
-			found(m[1], m[2])
-		}
-		return resultField.ReplaceAllString(part, "")
-	}
-	for _, span := range wikilink.InlineCodePattern.FindAllStringIndex(text, -1) {
-		b.WriteString(remove(text[last:span[0]]))
-		b.WriteString(text[span[0]:span[1]])
-		last = span[1]
-	}
-	b.WriteString(remove(text[last:]))
-	return b.String()
-}
-
 // checkDate returns the date that run-checks writes, in the local time zone. Tests replace it.
 var checkDate = func() string {
 	return time.Now().Format(time.DateOnly)
-}
-
-// checkedLine returns the criterion line with the result of a run on date: the box, the done date
-// of Tasks for a pass, [failed:: …] for a failure, and [last-run:: date]. A result that is the
-// same as before keeps its date. The Dataview fields go before the Tasks fields, which Tasks reads
-// only at the end of the line. A failure keeps an in-progress box "[/]".
-func checkedLine(line string, pass bool, date string) string {
-	m := criterionPattern.FindStringSubmatchIndex(line)
-	if m == nil {
-		return line
-	}
-	status := line[m[4]]
-	old, _ := readResults(line[m[5]+1:])
-	body := withoutResultFields(line[m[5]+1:], func(string, string) {})
-	tail := tasksTail.FindString(body)
-	core := strings.TrimRight(body[:len(body)-len(tail)], " \t")
-	tail = doneDate.ReplaceAllString(tail, "")
-	wasPassing := status == 'x' || status == 'X'
-	mark, fields := byte(' '), ""
-	switch {
-	case pass:
-		mark = 'x'
-		since := old.passingSince
-		if !wasPassing || since == "" {
-			since = date
-		}
-		tail += " ✅ " + since
-	default:
-		if status == '/' {
-			mark = '/'
-		}
-		since := old.failingSince
-		if wasPassing || since == "" {
-			since = date
-		}
-		fields = " [failed:: " + since + "]"
-	}
-	fields += " [last-run:: " + date + "]"
-	return line[:m[4]] + string(mark) + "]" + core + fields + strings.TrimRight(tail, " \t")
-}
-
-// key identifies the check of a criterion: its command, or "#" and the name of its script.
-func (c criterion) key() string {
-	if c.script != "" {
-		return "#" + c.script
-	}
-	return c.command
-}
-
-// script is one check script of the Checks section. line is the index of its heading in the body.
-type script struct {
-	name     string
-	language string
-	line     int
-	code     []string
-}
-
-// criteriaProblem is a check line that run-checks cannot use. line is an index in the body.
-type criteriaProblem struct {
-	line    int
-	problem string
-}
-
-// parseCriteria returns the checkbox items of the Acceptance criteria section of body, each with its
-// check, and the check lines that are not valid. A check line is "check: `<command>`", indented
-// below its item.
-func parseCriteria(body []string) ([]criterion, []criteriaProblem) {
-	start, end, ok := markdown.SectionBounds(body, criteriaSection)
-	if !ok {
-		return nil, nil
-	}
-	section := body[start+1 : end]
-	var criteria []criterion
-	var problems []criteriaProblem
-	current, currentIndent := -1, 0
-	for _, i := range markdown.OutsideCodeFences(section) {
-		line, index := section[i], start+1+i
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		indent := len(line) - len(strings.TrimLeft(line, " \t"))
-		if match := criterionPattern.FindStringSubmatch(line); match != nil {
-			results, text := readResults(match[3])
-			criteria = append(criteria, criterion{line: index, text: text, status: match[2][0], done: match[2] == "x" || match[2] == "X", checkLine: -1, results: results})
-			current, currentIndent = len(criteria)-1, indent
-			continue
-		}
-		match := checkLinePattern.FindStringSubmatch(line)
-		if match == nil {
-			if indent <= currentIndent {
-				current = -1
-			}
-			continue
-		}
-		switch {
-		case current < 0 || indent <= currentIndent:
-			problems = append(problems, criteriaProblem{index, "the check: line is not indented below a checkbox item such as \"- [ ] <condition>\""})
-		case criteria[current].checkLine >= 0:
-			problems = append(problems, criteriaProblem{index, "the criterion has more than one check: line"})
-		default:
-			value := strings.TrimSpace(match[2])
-			if link := scriptLinkPattern.FindStringSubmatch(value); link != nil {
-				criteria[current].script, criteria[current].checkLine = strings.TrimSpace(link[1]), index
-				continue
-			}
-			command, err := codeSpan(value)
-			if err != nil {
-				problems = append(problems, criteriaProblem{index, "the check: line " + err.Error()})
-				continue
-			}
-			criteria[current].command, criteria[current].checkLine = command, index
-		}
-	}
-	return criteria, problems
-}
-
-// parseChecks returns the criteria and the scripts of an issue body, and every problem of their
-// check lines and scripts, also a check that names a script that does not exist.
-func parseChecks(body []string) ([]criterion, map[string]script, []criteriaProblem) {
-	criteria, problems := parseCriteria(body)
-	scripts, scriptProblems := parseScripts(body)
-	problems = append(problems, scriptProblems...)
-	for _, c := range criteria {
-		if c.script != "" {
-			if _, ok := scripts[c.script]; !ok {
-				problems = append(problems, criteriaProblem{c.checkLine, fmt.Sprintf("the check [[#%s]] names no script: add a heading \"### %s\" with a code block to the %s section", c.script, c.script, scriptsSection)})
-			}
-		}
-	}
-	slices.SortStableFunc(problems, func(a, b criteriaProblem) int { return a.line - b.line })
-	return criteria, scripts, problems
-}
-
-// parseScripts returns the scripts of the Checks section of body: the first level-2 heading
-// "Checks". Each "###" heading below it names one script, and holds exactly one fenced code block,
-// whose language selects the interpreter.
-func parseScripts(body []string) (map[string]script, []criteriaProblem) {
-	start, end := -1, len(body)
-	var outer markdown.Fence
-	for i, line := range body {
-		if outer.InCode(line) {
-			continue
-		}
-		match := markdown.HeadingPattern.FindStringSubmatch(line)
-		if match == nil || markdown.HeadingLevel(line) > 2 {
-			continue
-		}
-		if start >= 0 {
-			end = i
-			break
-		}
-		if markdown.HeadingLevel(line) == 2 && strings.EqualFold(match[1], scriptsSection) {
-			start = i
-		}
-	}
-	scripts := map[string]script{}
-	if start < 0 {
-		return scripts, nil
-	}
-	var problems []criteriaProblem
-	add := func(line int, format string, args ...any) {
-		problems = append(problems, criteriaProblem{line, fmt.Sprintf(format, args...)})
-	}
-	var current *script
-	finish := func() {
-		if current == nil {
-			return
-		}
-		if current.language == "" {
-			add(current.line, "the script %q has no code block below its heading", current.name)
-		} else if _, taken := scripts[current.name]; taken {
-			add(current.line, "the script name %q is used twice in the %s section", current.name, scriptsSection)
-		} else {
-			scripts[current.name] = *current
-		}
-		current = nil
-	}
-	var f markdown.Fence
-	blockStart, blockCount := -1, 0
-	for i := start + 1; i < end; i++ {
-		line := body[i]
-		wasOpen := f.Open()
-		inCode := f.InCode(line)
-		switch {
-		case !wasOpen && inCode:
-			blockStart = i
-			if current == nil {
-				add(i, "the code block in the %s section is not below a \"### <script-name>\" heading", scriptsSection)
-				continue
-			}
-			if blockCount++; blockCount > 1 {
-				add(i, "the script %q has more than one code block", current.name)
-				continue
-			}
-			info := strings.Fields(strings.TrimLeft(strings.TrimSpace(line), "`~"))
-			language := ""
-			if len(info) > 0 {
-				language = info[0]
-			}
-			if _, ok := interpreters[language]; !ok {
-				add(i, "the script %q has the language %q: use %s", current.name, language, interpreterList)
-				language = "?"
-			}
-			current.language = language
-		case wasOpen && !f.Open():
-			blockStart = -1
-		case inCode:
-			if current != nil && blockCount == 1 && current.language != "?" {
-				current.code = append(current.code, line)
-			}
-		case markdown.HeadingPattern.MatchString(line) && markdown.HeadingLevel(line) == 3:
-			finish()
-			name := markdown.HeadingPattern.FindStringSubmatch(line)[1]
-			if !scriptNamePattern.MatchString(name) {
-				add(i, "the script name %q is not lowercase kebab-case, for example claims-survive-restart", name)
-			}
-			current, blockCount = &script{name: name, line: i}, 0
-		}
-	}
-	if f.Open() {
-		add(blockStart, "the code block has no closing fence")
-		current = nil
-	}
-	finish()
-	return scripts, problems
-}
-
-// codeSpan returns the content of text when text is exactly one Markdown code span. A command that
-// holds a backtick goes in a span with a longer run of backticks, as in CommonMark.
-func codeSpan(text string) (string, error) {
-	fence := len(text) - len(strings.TrimLeft(text, "`"))
-	if fence == 0 {
-		return "", errors.New("has no command in backticks and no script link, for example check: `go test ./...` or check: [[#script-name]]")
-	}
-	ticks := strings.Repeat("`", fence)
-	rest := text[fence:]
-	for offset := 0; ; {
-		close := strings.Index(rest[offset:], ticks)
-		if close < 0 {
-			return "", errors.New("has no closing " + ticks)
-		}
-		close += offset
-		after := close + fence
-		if after < len(rest) && rest[after] == '`' {
-			offset = after + len(rest[after:]) - len(strings.TrimLeft(rest[after:], "`"))
-			continue
-		}
-		if strings.TrimSpace(rest[after:]) != "" {
-			return "", errors.New("has text after the command; put only the command on the line")
-		}
-		content := rest[:close]
-		// CommonMark strips one space on each side, so that a command can start or end with a backtick.
-		if len(content) >= 2 && content[0] == ' ' && content[len(content)-1] == ' ' && strings.TrimSpace(content) != "" {
-			content = content[1 : len(content)-1]
-		}
-		if strings.TrimSpace(content) == "" {
-			return "", errors.New("has an empty command")
-		}
-		return content, nil
-	}
 }
 
 // checkResult is the result of one check. Number is the position of its criterion in the Acceptance
@@ -503,10 +155,10 @@ func runChecks(ctx context.Context, root, reference string, o runChecksOptions, 
 	if err != nil {
 		return checksReport{}, err
 	}
-	criteria, scripts, problems := parseChecks(doc.Body)
+	criteria, scripts, problems := checks.Parse(doc.Body)
 	if len(problems) > 0 {
 		p := problems[0]
-		return checksReport{}, fmt.Errorf("%s:%d: %s. Fix the line, then run the checks again.", relative(root, issue.path), fileLine(doc, p.line), p.problem)
+		return checksReport{}, fmt.Errorf("%s:%d: %s. Fix the line, then run the checks again.", relative(root, issue.path), fileLine(doc, p.Line), p.Message)
 	}
 	selected, err := selectChecks(criteria, scripts, o)
 	if err != nil {
@@ -519,25 +171,25 @@ func runChecks(ctx context.Context, root, reference string, o runChecksOptions, 
 	}
 	for i, c := range criteria {
 		switch {
-		case c.cancelled():
+		case c.Cancelled():
 			report.Cancelled++
-		case c.key() == "":
+		case c.Key() == "":
 			report.Manual++
-			report.ManualCriteria = append(report.ManualCriteria, manualCriterion{Number: i + 1, Criterion: c.text, Line: fileLine(doc, c.line), Done: c.done, InProgress: c.status == '/'})
+			report.ManualCriteria = append(report.ManualCriteria, manualCriterion{Number: i + 1, Criterion: c.Text, Line: fileLine(doc, c.Line), Done: c.Done, InProgress: c.Status == '/'})
 		}
 	}
 	date := checkDate()
 	for _, result := range selected {
 		if result.Number > 0 {
-			result.Line = fileLine(doc, criteria[result.Number-1].line)
+			result.Line = fileLine(doc, criteria[result.Number-1].Line)
 		} else {
-			result.Line = fileLine(doc, scripts[result.Script].line)
+			result.Line = fileLine(doc, scripts[result.Script].Line)
 		}
 		if result.Script != "" {
 			s := scripts[result.Script]
-			result.Language, result.Lines = s.language, len(s.code)
+			result.Language, result.Lines = s.Language, len(s.Code)
 			if o.list && o.verbose {
-				result.Code = strings.Join(s.code, "\n")
+				result.Code = strings.Join(s.Code, "\n")
 			}
 		}
 		if !o.list {
@@ -557,7 +209,7 @@ func runChecks(ctx context.Context, root, reference string, o runChecksOptions, 
 			} else {
 				report.Failed++
 			}
-			if line := doc.Body[criteria[max(result.Number-1, 0)].line]; result.Number > 0 && checkedLine(line, result.Status == "pass", date) != line {
+			if line := doc.Body[criteria[max(result.Number-1, 0)].Line]; result.Number > 0 && checks.CheckedLine(line, result.Status == "pass", date) != line {
 				report.Changed++
 			}
 		}
@@ -574,18 +226,18 @@ func runChecks(ctx context.Context, root, reference string, o runChecksOptions, 
 // selectChecks returns a result to fill for each check that o selects, in the order of the file:
 // every criterion with a check, or the criteria with the numbers of --criterion and the criteria
 // whose check is a script of --check. A script of --check that no criterion names runs alone.
-func selectChecks(criteria []criterion, scripts map[string]script, o runChecksOptions) ([]checkResult, error) {
+func selectChecks(criteria []checks.Criterion, scripts map[string]checks.Script, o runChecksOptions) ([]checkResult, error) {
 	all := len(o.criteria) == 0 && len(o.checks) == 0
 	chosen := map[int]bool{}
 	for _, n := range o.criteria {
 		if n < 1 || n > len(criteria) {
 			return nil, fmt.Errorf("--criterion %d does not exist: the issue has %d %s.", n, len(criteria), plural(len(criteria), "criterion", "criteria"))
 		}
-		if criteria[n-1].cancelled() {
-			return nil, fmt.Errorf("--criterion %d is cancelled ([-]), and run-checks skips it: %q.", n, criteria[n-1].text)
+		if criteria[n-1].Cancelled() {
+			return nil, fmt.Errorf("--criterion %d is cancelled ([-]), and run-checks skips it: %q.", n, criteria[n-1].Text)
 		}
-		if criteria[n-1].key() == "" {
-			return nil, fmt.Errorf("--criterion %d has no check: %q.", n, criteria[n-1].text)
+		if criteria[n-1].Key() == "" {
+			return nil, fmt.Errorf("--criterion %d has no check: %q.", n, criteria[n-1].Text)
 		}
 		chosen[n] = true
 	}
@@ -593,11 +245,11 @@ func selectChecks(criteria []criterion, scripts map[string]script, o runChecksOp
 	for _, name := range o.checks {
 		name = strings.TrimPrefix(strings.TrimSuffix(strings.TrimPrefix(name, "[[#"), "]]"), "#")
 		if _, ok := scripts[name]; !ok {
-			return nil, fmt.Errorf("--check %s: the %s section has no script %q. Its scripts are: %s.", name, scriptsSection, name, scriptNames(scripts))
+			return nil, fmt.Errorf("--check %s: the %s section has no script %q. Its scripts are: %s.", name, checks.ScriptsSection, name, scriptNames(scripts))
 		}
 		named := false
 		for i, c := range criteria {
-			if c.script == name && !c.cancelled() {
+			if c.Script == name && !c.Cancelled() {
 				chosen[i+1], named = true, true
 			}
 		}
@@ -607,12 +259,12 @@ func selectChecks(criteria []criterion, scripts map[string]script, o runChecksOp
 	}
 	var results []checkResult
 	for i, c := range criteria {
-		if c.key() == "" || c.cancelled() || !all && !chosen[i+1] {
+		if c.Key() == "" || c.Cancelled() || !all && !chosen[i+1] {
 			continue
 		}
 		results = append(results, checkResult{
-			Number: i + 1, Criterion: c.text, Command: c.command, Script: c.script, Done: c.done, InProgress: c.status == '/',
-			PassingSince: c.results.passingSince, FailingSince: c.results.failingSince, LastRun: c.results.lastRun, Status: "not-run",
+			Number: i + 1, Criterion: c.Text, Command: c.Command, Script: c.Script, Done: c.Done, InProgress: c.Status == '/',
+			PassingSince: c.Results.PassingSince, FailingSince: c.Results.FailingSince, LastRun: c.Results.LastRun, Status: "not-run",
 		})
 	}
 	for _, name := range alone {
@@ -622,7 +274,7 @@ func selectChecks(criteria []criterion, scripts map[string]script, o runChecksOp
 }
 
 // scriptNames returns the sorted names of scripts, for a message.
-func scriptNames(scripts map[string]script) string {
+func scriptNames(scripts map[string]checks.Script) string {
 	if len(scripts) == 0 {
 		return "none"
 	}
@@ -644,18 +296,18 @@ func writeCheckResults(root, name string, results []checkResult, date string) (s
 	if err != nil {
 		return "", err
 	}
-	criteria, _ := parseCriteria(doc.Body)
+	criteria, _ := checks.ParseCriteria(doc.Body)
 	used := map[int]bool{}
 	for _, result := range results {
 		if result.Number == 0 {
 			continue
 		}
 		target := -1
-		if n := result.Number - 1; n < len(criteria) && criteria[n].key() == result.key() && !used[n] && !criteria[n].cancelled() {
+		if n := result.Number - 1; n < len(criteria) && criteria[n].Key() == result.key() && !used[n] && !criteria[n].Cancelled() {
 			target = n
 		} else {
 			for i, c := range criteria {
-				if !used[i] && c.key() == result.key() && !c.cancelled() {
+				if !used[i] && c.Key() == result.key() && !c.Cancelled() {
 					target = i
 					break
 				}
@@ -663,8 +315,8 @@ func writeCheckResults(root, name string, results []checkResult, date string) (s
 		}
 		if target >= 0 {
 			used[target] = true
-			line := criteria[target].line
-			doc.Body[line] = checkedLine(doc.Body[line], result.Status == "pass", date)
+			line := criteria[target].Line
+			doc.Body[line] = checks.CheckedLine(doc.Body[line], result.Status == "pass", date)
 		}
 	}
 	if err := doc.Save(issue.path); err != nil {
@@ -699,8 +351,8 @@ func checkDir(root, flag string, metadata map[string]string) (string, error) {
 
 // runScript writes the code of s to a temporary file, and runs the file with the interpreter of its
 // language, as runCheck does.
-func runScript(ctx context.Context, dir string, timeout time.Duration, s script, result *checkResult) {
-	interpreter, err := findInterpreter(s.language, runtime.GOOS, exec.LookPath)
+func runScript(ctx context.Context, dir string, timeout time.Duration, s checks.Script, result *checkResult) {
+	interpreter, err := findInterpreter(s.Language, runtime.GOOS, exec.LookPath)
 	if err != nil {
 		result.Status, result.ExitCode, result.Output = "fail", -1, err.Error()
 		return
@@ -711,8 +363,8 @@ func runScript(ctx context.Context, dir string, timeout time.Duration, s script,
 		return
 	}
 	defer os.RemoveAll(temp)
-	file := filepath.Join(temp, s.name)
-	if err := os.WriteFile(file, []byte(strings.Join(s.code, "\n")+"\n"), 0o600); err != nil {
+	file := filepath.Join(temp, s.Name)
+	if err := os.WriteFile(file, []byte(strings.Join(s.Code, "\n")+"\n"), 0o600); err != nil {
 		result.Status, result.ExitCode, result.Output = "fail", -1, err.Error()
 		return
 	}
@@ -821,8 +473,8 @@ func runChecksCommand(findRoot func() (string, error)) *cobra.Command {
 		Long: "Run the check of each item of the Acceptance criteria section of an issue, in order, and set " +
 			"each checkbox to the result: [x] for a pass, [ ] for a failure. A check is a line indented below " +
 			"its item: \"check: `<command>`\", which sisyphus runs with sh -c, or \"check: [[#<script-name>]]\", " +
-			"which runs the script below the heading \"### <script-name>\" of the " + scriptsSection + " section " +
-			"with the interpreter of its fence language: " + interpreterList + ". Exit code 0 is a pass. A " +
+			"which runs the script below the heading \"### <script-name>\" of the " + checks.ScriptsSection + " section " +
+			"with the interpreter of its fence language: " + checks.LanguageList + ". Exit code 0 is a pass. A " +
 			"criterion without a check does not change.\n\n" +
 			"--criterion and --check run only some checks, and change only their checkboxes. --list shows " +
 			"the number of each criterion.\n\n" +

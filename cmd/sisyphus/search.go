@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/runewake2/sisyphus/internal/checks"
 	"github.com/runewake2/sisyphus/internal/issuefile"
 	"github.com/runewake2/sisyphus/internal/markdown"
 )
@@ -176,7 +177,7 @@ func matchedLines(title string, body []string, terms []string) []lineMatch {
 			trimmed := strings.TrimSpace(line)
 			inFence := f.InCode(line)
 			// A check script is code for run-checks, not text that a search looks for.
-			if inFence && strings.EqualFold(topSection, scriptsSection) {
+			if inFence && strings.EqualFold(topSection, checks.ScriptsSection) {
 				continue
 			}
 			if heading := markdown.HeadingPattern.FindStringSubmatch(line); heading != nil && !inFence {
