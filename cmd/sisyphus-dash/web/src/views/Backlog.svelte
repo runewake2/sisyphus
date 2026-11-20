@@ -2,6 +2,7 @@
   import { app, openIssue, setOpt, groupIndex } from '../lib/state.svelte.js';
   import { filterIssues, PRIORITY_RANK, EFFORT_RANK, STATE_RANK, daysBetween, today } from '../lib/model.js';
   import { StateBadge, PriorityBadge } from '../components/Badges.svelte';
+  import { treeRows } from '../lib/tree.js';
 
   const opts = $derived(app.route.opts);
   const group = $derived(opts.by ?? 'project');
@@ -56,8 +57,14 @@
     effort: (k) => EFFORT_RANK[k],
   };
 
-  // rows flattens each group into rows with a depth, so that a sub-issue sits below its parent when
-  // both pass the filters.
+  // folded holds the issues whose sub-issues the user hid.
+  let folded = $state(new Set());
+  function toggleFold(name) {
+    const next = new Set(folded);
+    next.has(name) ? next.delete(name) : next.add(name);
+    folded = next;
+  }
+
   const groups = $derived.by(() => {
     const keysOfIssue = keysOf[group] ?? keysOf.project;
     const byKey = new Map();
@@ -76,26 +83,9 @@
     );
     return keys.map((k) => {
       const list = byKey.get(k);
-      const rows = [];
-      if (nest) {
-        const inGroup = new Set(list.map((i) => i.name));
-        const kids = new Map();
-        for (const i of list) {
-          if (i.parent && inGroup.has(i.parent)) {
-            if (!kids.has(i.parent)) kids.set(i.parent, []);
-            kids.get(i.parent).push(i);
-          }
-        }
-        const walk = (i, depth, seen) => {
-          rows.push({ issue: i, depth });
-          if (seen.has(i.name)) return;
-          seen.add(i.name);
-          for (const c of sortList(kids.get(i.name) ?? [])) walk(c, depth + 1, seen);
-        };
-        for (const i of sortList(list.filter((i) => !(i.parent && inGroup.has(i.parent))))) walk(i, 0, new Set());
-      } else {
-        for (const i of sortList(list)) rows.push({ issue: i, depth: 0 });
-      }
+      const rows = nest
+        ? treeRows(list, app.tracker.byName, sortList, folded)
+        : sortList(list).map((issue) => ({ issue, depth: 0, guides: [], last: true, context: false, children: 0, folded: false }));
       const open = list.filter((i) => i.state !== 'closed').length;
       return { key: k, rows, total: list.length, open, ready: list.filter((i) => i.available).length };
     });
@@ -184,14 +174,21 @@
             </tr>
           {/if}
           {#if !collapsed.has(g.key)}
-            {#each g.rows as { issue, depth } (issue.name + depth)}
-              <tr class="row" class:sel={selected === issue.name} class:closed={issue.state === 'closed'} onclick={() => openIssue(issue.name)}>
+            {#each g.rows as { issue, depth, guides, last, context, children, folded: isFolded } (issue.name)}
+              <tr class="row" class:sel={selected === issue.name} class:closed={issue.state === 'closed'} class:context onclick={() => openIssue(issue.name)}>
                 <td class="state">{@render StateBadge(issue)}</td>
                 <td class="priority">{@render PriorityBadge(issue.priority)}</td>
                 <td class="effort"><span class="size size-{issue.effort}">{issue.effort}</span></td>
-                <td class="title" style:padding-left="{10 + depth * 18}px">
+                <td class="title">
+                  <div class="tree-cell">
+                  {#each guides as continues}<span class="guide" class:continues></span>{/each}
+                  {#if depth}<span class="guide elbow" class:last></span>{/if}
+                  <div class="tree-body">
                   <div class="t">
-                    {#if depth}<span class="muted tree">└</span>{/if}
+                    {#if children}
+                      <button class="fold" title={isFolded ? `Show ${children} sub-issues` : 'Hide the sub-issues'} onclick={(e) => { e.stopPropagation(); toggleFold(issue.name); }}>{isFolded ? '▸' : '▾'}</button>
+                    {/if}
+                    {#if context}<span class="context-label" title="It does not match the filters. It shows here because a sub-issue below it does.">context</span>{/if}
                     {#if issue.available}<span class="ready" title="Ready: nothing that it waits on is open">●</span>{/if}
                     {#if issue.blocked}<span class="blocked" title="Blocked by an open dependency">⊘</span>{/if}
                     {#if issue.changed && issue.changed > app.seenAt}<span class="changed" title="Changed since you last looked">changed</span>{/if}
@@ -199,6 +196,8 @@
                     {#if issue.children.length}<span class="kids" title="Sub-issues">{issue.children.filter((c) => app.tracker.byName.get(c)?.state === 'closed').length}/{issue.children.length}</span>{/if}
                   </div>
                   <div class="sub mono">{issue.name}{#each issue.otherTags as tag}<span class="tag">{tag}</span>{/each}</div>
+                  </div>
+                  </div>
                 </td>
                 {#if !compact}<td class="project">{issue.project}{#if issue.component}<span class="muted">/{issue.component}</span>{/if}</td>
                 <td class="owner">{issue.owner ?? ''}</td>
@@ -248,7 +247,19 @@
   td.title { width: 48%; }
   .t { display: flex; gap: 6px; align-items: baseline; }
   .t a { color: var(--text-primary); font-weight: 500; }
-  .tree { margin-left: -14px; }
+  /* The guides span the whole cell, padding included, so that the lines of a level join between rows. */
+  .tree-cell { display: flex; margin: -6px 0 -6px -4px; }
+  .tree-body { flex: 1; min-width: 0; padding: 6px 0; }
+  .guide { flex: none; width: 18px; position: relative; }
+  .guide.continues::before, .guide.elbow::before { content: ''; position: absolute; left: 8px; top: 0; bottom: 0; border-left: 1px solid var(--text-muted); opacity: 0.5; }
+  .guide.elbow.last::before { bottom: auto; height: 16px; }
+  .guide.elbow { margin-right: 4px; }
+  .guide.elbow::after { content: ''; position: absolute; left: 8px; top: 16px; width: 9px; border-top: 1px solid var(--text-muted); opacity: 0.5; }
+  .fold { border: 0; background: none; padding: 0 2px; margin: 0; color: var(--text-muted); font-size: 11px; line-height: 1; cursor: pointer; }
+  .fold:hover { color: var(--text-primary); }
+  tr.row.context td { opacity: 0.6; }
+  tr.row.context .t a { font-style: italic; }
+  .context-label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); border: 1px dashed var(--border); border-radius: 3px; padding: 0 4px; }
   .ready { color: var(--status-good); font-size: 10px; }
   .changed { order: 9; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--accent); }
   .blocked { color: var(--status-critical); }
