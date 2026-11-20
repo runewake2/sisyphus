@@ -75,3 +75,17 @@ func TestGroupAPIRefusesCrossSiteWrites(t *testing.T) {
 		t.Errorf("groups %+v, %v", got, err)
 	}
 }
+
+func TestEachTrackerHasItsOwnGroupsFile(t *testing.T) {
+	a := GroupsPath("/config", "/home/alice/notes/issues")
+	b := GroupsPath("/config", "/home/alice/widgets/issues")
+	if a == b {
+		t.Errorf("two trackers share the groups file %s", a)
+	}
+	if filepath.Dir(a) != filepath.Join("/config", "groups") || !strings.HasPrefix(filepath.Base(a), "notes-") {
+		t.Errorf("groups file %s", a)
+	}
+	if again := GroupsPath("/config", "/home/alice/notes/issues/"); again != a {
+		t.Errorf("a trailing slash gives %s, not %s", again, a)
+	}
+}

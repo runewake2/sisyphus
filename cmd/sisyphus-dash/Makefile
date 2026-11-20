@@ -1,7 +1,11 @@
-.PHONY: build web test run dev
+.PHONY: build install web test run dev
 
 build: web
 	go build -o .bin/sisyphus-dash .
+
+# install puts sisyphus-dash in $(go env GOBIN), where sisyphus dashboard finds it on PATH.
+install: web
+	go install .
 
 web: web/node_modules
 	cd web && npm run build

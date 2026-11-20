@@ -39,7 +39,7 @@ The flags -issues and -vault of cmd/sisyphus-dash default to ~/notes/issues and 
 
 ## Notes
 
-<Record progress, findings, and open questions here while the work continues.>
+2026-11-20: `sisyphus dashboard` ([[sisyphus-dashboard-command]]) now runs the dash for the repo of the current directory. Only a direct run of `sisyphus-dash` still uses the defaults ~/notes/issues and notes.
 
 ## Resolution
 

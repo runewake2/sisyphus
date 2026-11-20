@@ -30,13 +30,16 @@ func main() {
 		vault  = flag.String("vault", "notes", "the Obsidian vault name for links to notes that are not issues")
 		assets = flag.String("assets", "", "serve the front end from this directory instead of the embedded build")
 		poll   = flag.Duration("poll", 2*time.Second, "how often to check the issues directory for changes")
-		groups = flag.String("groups", filepath.Join(config, "sisyphus-dash", "groups.json"), "the file that holds the issue groups")
+		groups = flag.String("groups", "", "the file that holds the issue groups (default: a file for each tracker below "+filepath.Join(config, "sisyphus-dash", "groups")+")")
 	)
 	flag.Parse()
 
 	store, err := server.NewStore(*issues, *poll)
 	if err != nil {
 		log.Fatalf("load %s: %v", *issues, err)
+	}
+	if *groups == "" {
+		*groups = server.GroupsPath(filepath.Join(config, "sisyphus-dash"), *issues)
 	}
 	groupStore, err := server.OpenGroupStore(*groups)
 	if err != nil {

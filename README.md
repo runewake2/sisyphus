@@ -72,6 +72,7 @@ the file, and moves the file when the state changes.
 | See what each workspace works on | `sisyphus claims` |
 | Relate issues | `sisyphus parent <name> <epic>`, `sisyphus depends-on <name> <other>` |
 | Draw an issue and its relatives | `sisyphus graph <name>` |
+| See the issues in a browser | `sisyphus dashboard --port 8080` |
 | Check the repo | `sisyphus lint` |
 
 Every command has `--help` with examples. The commands that change an issue take `--json`, and the
@@ -150,9 +151,12 @@ your repo, and tells how several agents work together without taking the same is
 
 ## Dashboard
 
-`sisyphus-dash` serves a web dashboard for a tracker: a backlog, a graph of the work, groups, and
-statistics. It reads the issue files and never writes them. Build it with `make build` in
-[cmd/sisyphus-dash](cmd/sisyphus-dash/README.md).
+`sisyphus dashboard` serves a web dashboard of the issues of the current repo on
+http://127.0.0.1:8484: a backlog, a graph of the work, groups, and statistics. `--port` changes the
+port. The dashboard reads the issue files and never writes them. It is the separate command
+`sisyphus-dash`: install it with `make install` in
+[cmd/sisyphus-dash](cmd/sisyphus-dash/README.md). See
+[docs/sisyphus-dashboard.md](docs/sisyphus-dashboard.md).
 
 ## Contributing
 

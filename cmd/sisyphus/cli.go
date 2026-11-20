@@ -80,6 +80,7 @@ func newRootCommand(defaultFindRoot func() (string, error)) *cobra.Command {
 		graphCommand(findRoot),
 		listCommand(findRoot),
 		claimsCommand(findRoot),
+		dashboardCommand(findRoot),
 		searchCommand(findRoot),
 		resolveCommand(findRoot),
 		linksCommand(findRoot),

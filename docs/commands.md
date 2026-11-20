@@ -31,6 +31,7 @@ The groups are the same as in `sisyphus --help`.
 | [[sisyphus-search]] | Search issues by content and filters. |
 | [[sisyphus-graph]] | Draw an issue, everything below it, and the path above it. |
 | [[sisyphus-claims]] | List the issues that each workspace has in progress. |
+| [[sisyphus-dashboard]] | Serve a web dashboard of the issues of the repo. |
 
 ### Relate issues
 

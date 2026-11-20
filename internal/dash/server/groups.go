@@ -2,6 +2,7 @@ package server
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -34,6 +35,16 @@ type GroupStore struct {
 
 	mu     sync.Mutex
 	groups []Group
+}
+
+// GroupsPath is the groups file of the tracker in issues, below dir. Each tracker has its own file,
+// because a group holds issue names, and two repos can have issues with the same name.
+func GroupsPath(dir, issues string) string {
+	if abs, err := filepath.Abs(issues); err == nil {
+		issues = abs
+	}
+	sum := sha256.Sum256([]byte(issues))
+	return filepath.Join(dir, "groups", filepath.Base(filepath.Dir(issues))+"-"+hex.EncodeToString(sum[:4])+".json")
 }
 
 // OpenGroupStore reads the groups at path. A missing file is an empty store.

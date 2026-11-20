@@ -5,15 +5,20 @@ front end that is embedded in the binary. Run `make` in `cmd/sisyphus-dash/`: th
 built before `go build`, so a binary from `go install` serves no page.
 
 ```bash
-make build                 # npm install, vite build, go build
-.bin/sisyphus-dash         # http://127.0.0.1:8484, reads ~/notes/issues
-.bin/sisyphus-dash -issues /path/to/repo/issues -addr :9000
+make install                         # npm install, vite build, go install
+sisyphus dashboard                   # http://127.0.0.1:8484, the issues of the current repo
+sisyphus dashboard --port 8080
+sisyphus-dash -issues ~/notes/issues -addr :9000
 ```
+
+`sisyphus dashboard` finds the repo as every sisyphus command does, and runs `sisyphus-dash` with
+the `issues/` directory of that repo. It finds `sisyphus-dash` on `PATH`, or beside the `sisyphus`
+binary. Run `sisyphus-dash` itself for another address or a tracker without `issues/TEMPLATE.md`.
 
 The server reads the tracker on each request when a file changed, so edits from `sisyphus` or an
 editor show in the open page within a few seconds. It never writes to the tracker. The only file
-that it writes is the groups file, `~/.config/sisyphus-dash/groups.json` unless `-groups` names
-another.
+that it writes is the groups file. Each tracker has its own groups file, below
+`~/.config/sisyphus-dash/groups/`, unless `-groups` names another.
 
 ## Views
 

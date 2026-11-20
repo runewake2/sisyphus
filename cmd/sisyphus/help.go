@@ -13,7 +13,7 @@ var commandGroups = []struct {
 	commands  []string
 }{
 	{"change", "Create and change issues:", []string{"new", "start", "update", "close", "abandon", "edit", "rename"}},
-	{"find", "Read and find issues:", []string{"show", "list", "search", "graph", "claims"}},
+	{"find", "Read and find issues:", []string{"show", "list", "search", "graph", "claims", "dashboard"}},
 	{"relate", "Relate issues:", []string{"parent", "depends-on", "remote"}},
 	{"check", "Check issues, names, and links:", []string{"run-checks", "slug", "resolve", "links", "lint"}},
 	{"setup", "Set up:", []string{"init", "completion", "help"}},
@@ -83,6 +83,11 @@ var commandExamples = map[string][]string{
 		`sisyphus claims`,
 		`sisyphus claims --json | jq -r '.[] | select(.status == "active") | .name'`,
 		`sisyphus claims --prune                    # remove the claims of removed workspaces`,
+	},
+	"dashboard": {
+		`sisyphus dashboard                         # http://127.0.0.1:8484`,
+		`sisyphus dashboard --port 8080`,
+		`sisyphus -C ../other-repo dashboard`,
 	},
 	"parent": {
 		`sisyphus parent split-login-form auth-overhaul`,
