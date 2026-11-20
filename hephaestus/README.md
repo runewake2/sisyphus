@@ -9,9 +9,10 @@ work. It is a separate project that lives beside sisyphus, in this directory of 
 > is the design, and [[delegate-issues-to-agents]] is the first epic.
 
 Its command is `cmd/hephaestus`, beside `cmd/sisyphus` and `cmd/sisyphus-mcp`, in the one Go module
-of the repo, and its packages are in `internal/hephaestus/`. It shares no code with sisyphus: it uses
-sisyphus only through the `sisyphus` command, and a test checks it
-([[0003-one-go-module-with-the-commands-side-by-side]]). This directory holds its docs and its role
+of the repo, and its packages are in `internal/hephaestus/`. It reads and changes issues only through
+the `sisyphus` command. It shares only the file format packages with sisyphus, `internal/markdown`,
+`internal/issuefile`, and `internal/wikilink`, and a test checks it
+([[0006-hephaestus-uses-the-shared-file-format-packages]]). This directory holds its docs and its role
 files. It runs as a CLI tool, `hephaestus`, and as a background scheduler daemon that starts the
 workers on their triggers.
 

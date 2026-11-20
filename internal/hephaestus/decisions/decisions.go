@@ -17,7 +17,7 @@ import (
 	"strings"
 
 	"github.com/runewake2/sisyphus/internal/hephaestus/repo"
-	"github.com/runewake2/sisyphus/internal/hephaestus/wikilink"
+	"github.com/runewake2/sisyphus/internal/wikilink"
 )
 
 var recordPattern = regexp.MustCompile(`^(\d{4})-([a-z0-9-]+)\.md$`)

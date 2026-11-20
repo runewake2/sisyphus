@@ -3,6 +3,7 @@
 package wikilink
 
 import (
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -128,6 +129,23 @@ func Rewrite(content string, replace func(target string, inFrontmatter bool) (st
 		}
 	}
 	return strings.Join(lines, ""), changes
+}
+
+// Rename returns content with each link whose target names a file in names changed to the new name,
+// and the number of links that it changed. names maps an old file name, without directories and
+// ".md", to the new one, for example "unreleased-fix-login" to "0.0.107". A target matches when its
+// last path element, without ".md", is an old name, without regard to case. The new link has only the
+// new name; the heading after "#" and the text after "|" stay.
+func Rename(content string, names map[string]string) (string, int) {
+	lower := map[string]string{}
+	for old, renamed := range names {
+		lower[strings.ToLower(old)] = renamed
+	}
+	changed, changes := Rewrite(content, func(target string, _ bool) (string, bool) {
+		renamed, ok := lower[strings.ToLower(TrimMarkdownExtension(path.Base(strings.ReplaceAll(target, `\`, "/"))))]
+		return renamed, ok
+	})
+	return changed, len(changes)
 }
 
 // TrimMarkdownExtension returns name without a final ".md", in any case.

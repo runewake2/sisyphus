@@ -1,6 +1,6 @@
 # 0003: One Go module, with the commands side by side
 
-- Status: Accepted
+- Status: Superseded by [[0006-hephaestus-uses-the-shared-file-format-packages]]
 - Date: 2026-10-13
 - Version: [[0.0.135]]
 

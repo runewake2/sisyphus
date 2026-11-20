@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/runewake2/sisyphus/internal/hephaestus/repo"
-	"github.com/runewake2/sisyphus/internal/hephaestus/wikilink"
+	"github.com/runewake2/sisyphus/internal/wikilink"
 )
 
 // UnreleasedDir is the directory of the unreleased entries, from the root of the repo.

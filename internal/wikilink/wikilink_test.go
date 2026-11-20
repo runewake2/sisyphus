@@ -83,3 +83,16 @@ func TestMatchGivesTheSameResultWithAndWithoutMaps(t *testing.T) {
 		t.Errorf("an exact path from the root does not win: %+v", got)
 	}
 }
+
+func TestRenameChangesEachLinkToAnOldNameOutsideCode(t *testing.T) {
+	content := "[[unreleased-x]] [[changelog/Unreleased-X.md#Notes|the notes]] [[other]] `[[unreleased-x]]`\n" +
+		"````md\n```\n[[unreleased-x]]\n```\n````\n[[unreleased-x]]\n"
+
+	got, n := Rename(content, map[string]string{"unreleased-x": "0.0.107"})
+
+	want := "[[0.0.107]] [[0.0.107#Notes|the notes]] [[other]] `[[unreleased-x]]`\n" +
+		"````md\n```\n[[unreleased-x]]\n```\n````\n[[0.0.107]]\n"
+	if got != want || n != 3 {
+		t.Errorf("Rename = %q, %d\nwant %q, 3", got, n, want)
+	}
+}

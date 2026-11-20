@@ -2,7 +2,7 @@
 
 - Date: 2026-11-20
 - Bookmark: samw/ai/share-parser-libraries
-- Components: cli, issue-files
+- Components: cli, issue-files, hephaestus
 - Changelog: The rules that read issue files, Markdown, wikilinks, and acceptance checks are in internal packages that every command of the repo can use. The behavior does not change.
 
 ## Summary
@@ -27,17 +27,24 @@ internal packages, so that the dash and hephaestus can use the same rules.
   `Canonical`, `Document`, `Header`, `Cached`, `Preload`, and a `Trace` hook), `File`, `States`,
   `Name`, `ValidName`, `FilePath`, `ParseDependsOn`, and `FormatDependsOn`, and the rules
   `OpenDependencies`, `IsBlocked`, and `ParentsWithOpenSubIssues`.
+- `internal/wikilink`: `Rename`, which hephaestus uses to change the links of a renamed file.
+  `internal/hephaestus/wikilink` is gone. A rename now follows the rules of code blocks of
+  CommonMark, as `sisyphus lint` does: a link inside a block of four backticks that holds three
+  backticks does not change.
+- `cmd/hephaestus`: the boundary test allows the file format packages
+  (`TestHephaestusAndSisyphusShareOnlyTheFileFormatPackages`), and checks `cmd/sisyphus-dash` too.
 - `cmd/sisyphus`: uses the packages. The tests of the parser are in their packages.
 
 ## Decisions
 
 - [[0005-shared-parser-packages-in-internal]]
+- [[0006-hephaestus-uses-the-shared-file-format-packages]]
 
 ## Issues
 
 - Started [[share-parser-libraries]].
 - Closed [[markdown-and-issuefile-packages]], [[wikilink-package]], [[checks-package]], and
-  [[issues-index-package]].
+  [[issues-index-package]], and [[hephaestus-uses-wikilink-package]].
 
 ## Notes
 
