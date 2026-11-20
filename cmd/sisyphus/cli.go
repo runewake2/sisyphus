@@ -15,6 +15,8 @@ import (
 
 	"github.com/mattn/go-runewidth"
 	"github.com/runewake2/sisyphus"
+	"github.com/runewake2/sisyphus/internal/issuefile"
+	"github.com/runewake2/sisyphus/internal/markdown"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
@@ -550,7 +552,7 @@ func listCommand(findRoot func() (string, error)) *cobra.Command {
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			stateValues := stateFilter(state)
-			priorityValues := parseList(priority)
+			priorityValues := issuefile.ParseList(priority)
 			if err := firstError(
 				validateEach("state", stateValues, filterStates),
 				validateEach("priority", priorityValues, priorities),
@@ -572,7 +574,7 @@ func listCommand(findRoot func() (string, error)) *cobra.Command {
 			rows, err := listIssues(root, listOptions{
 				states:      stateValues,
 				priorities:  priorityValues,
-				tags:        parseList(tags),
+				tags:        issuefile.ParseList(tags),
 				owner:       owner,
 				metadata:    metadataFilters,
 				parent:      parent,
@@ -642,7 +644,7 @@ func searchCommand(findRoot func() (string, error)) *cobra.Command {
 				query = args[0]
 			}
 			stateValues := stateFilter(state)
-			priorityValues := parseList(priority)
+			priorityValues := issuefile.ParseList(priority)
 			if err := firstError(
 				validateEach("state", stateValues, filterStates),
 				validateEach("priority", priorityValues, priorities),
@@ -665,7 +667,7 @@ func searchCommand(findRoot func() (string, error)) *cobra.Command {
 				filters: listOptions{
 					states:      stateValues,
 					priorities:  priorityValues,
-					tags:        parseList(tags),
+					tags:        issuefile.ParseList(tags),
 					owner:       owner,
 					metadata:    metadataFilters,
 					parent:      parent,
@@ -943,7 +945,7 @@ func printPath(cmd *cobra.Command, findRoot func() (string, error), operation fu
 		return err
 	}
 	result := writeResult{issueView: newIssueView(issueName(path), doc, false), Path: path, Warnings: []string{}}
-	for _, line := range splitLines(collected.String()) {
+	for _, line := range markdown.SplitLines(collected.String()) {
 		result.Warnings = append(result.Warnings, strings.TrimPrefix(line, "Warning: "))
 	}
 	encoder := json.NewEncoder(cmd.OutOrStdout())
@@ -969,23 +971,23 @@ func addJSONFlag(cmd *cobra.Command) *cobra.Command {
 // writeIssueText prints an issue's key fields, then its body. Without all, it leaves out the empty
 // fields and the sections that hold only the template text, which tell an author what to write, not a
 // reader what the issue is.
-func writeIssueText(out io.Writer, doc *document, all bool) {
+func writeIssueText(out io.Writer, doc *issuefile.Document, all bool) {
 	fields := [][2]string{
-		{"title", doc.get("title")},
-		{"state", doc.get("state")},
-		{"resolution", doc.get("resolution")},
-		{"priority", doc.get("priority")},
-		{"effort", doc.get("effort")},
-		{"tags", doc.get("tags")},
-		{"created", doc.get("created")},
-		{"closed", doc.get("closed")},
-		{"owner", doc.get("owner")},
-		{"approver", doc.get("approver")},
-		{"bookmark", doc.get("bookmark")},
-		{"parent", doc.get("parent")},
-		{"depends-on", doc.get("depends-on")},
-		{"remote", doc.get("remote")},
-		{"metadata", doc.get("metadata")},
+		{"title", doc.Get("title")},
+		{"state", doc.Get("state")},
+		{"resolution", doc.Get("resolution")},
+		{"priority", doc.Get("priority")},
+		{"effort", doc.Get("effort")},
+		{"tags", doc.Get("tags")},
+		{"created", doc.Get("created")},
+		{"closed", doc.Get("closed")},
+		{"owner", doc.Get("owner")},
+		{"approver", doc.Get("approver")},
+		{"bookmark", doc.Get("bookmark")},
+		{"parent", doc.Get("parent")},
+		{"depends-on", doc.Get("depends-on")},
+		{"remote", doc.Get("remote")},
+		{"metadata", doc.Get("metadata")},
 	}
 	// The width of every label, also the hidden ones, so that the values start in the same column in
 	// every issue.
@@ -1003,7 +1005,7 @@ func writeIssueText(out io.Writer, doc *document, all bool) {
 		label, value := f[0], f[1]
 		fmt.Fprintf(out, "%s:%s %s\n", label, strings.Repeat(" ", width-utf8.RuneCountInString(label)), value)
 	}
-	body := doc.body
+	body := doc.Body
 	if !all {
 		body = withoutTemplateSections(body)
 	}
@@ -1015,8 +1017,8 @@ func writeIssueText(out io.Writer, doc *document, all bool) {
 // isTemplateText), with its heading.
 func withoutTemplateSections(body []string) []string {
 	var starts []int
-	for _, index := range outsideCodeFences(body) {
-		if headingPattern.MatchString(body[index]) && headingLevel(body[index]) <= 2 {
+	for _, index := range markdown.OutsideCodeFences(body) {
+		if markdown.HeadingPattern.MatchString(body[index]) && markdown.HeadingLevel(body[index]) <= 2 {
 			starts = append(starts, index)
 		}
 	}
@@ -1026,7 +1028,7 @@ func withoutTemplateSections(body []string) []string {
 		if i+1 < len(starts) {
 			end = starts[i+1]
 		}
-		if headingLevel(body[start]) == 2 && isTemplateText(body[start+1:end]) {
+		if markdown.HeadingLevel(body[start]) == 2 && isTemplateText(body[start+1:end]) {
 			for line := start; line < end; line++ {
 				drop[line] = true
 			}
@@ -1233,7 +1235,7 @@ var filterStates = append(slices.Clone(states), "all")
 
 // stateFilter reads a --state value of list or search: a comma-separated list of states, or "all".
 func stateFilter(value string) []string {
-	values := parseList(value)
+	values := issuefile.ParseList(value)
 	if slices.Contains(values, "all") {
 		return slices.Clone(states)
 	}

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/runewake2/sisyphus/internal/issuefile"
 )
 
 type result struct {
@@ -94,9 +96,9 @@ func (r *testRepo) exists(relative string) bool {
 	return fileExists(r.pathOf(relative))
 }
 
-func (r *testRepo) frontmatter(relative string) *document {
+func (r *testRepo) frontmatter(relative string) *issuefile.Document {
 	r.t.Helper()
-	doc, err := parseDocument(r.read(relative))
+	doc, err := issuefile.Parse(r.read(relative))
 	if err != nil {
 		r.t.Fatal(err)
 	}

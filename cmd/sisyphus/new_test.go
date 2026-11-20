@@ -16,21 +16,21 @@ func TestNewCreatesAnOpenIssueFromTheTemplate(t *testing.T) {
 	equal(t, "", res.error)
 	equal(t, "issues/open/retry-backoff.md", strings.TrimSpace(res.output))
 	doc := r.frontmatter("issues/open/retry-backoff.md")
-	equal(t, "Retry backoff", doc.get("title"))
-	equal(t, "open", doc.get("state"))
-	equal(t, "", doc.get("resolution"))
-	equal(t, "medium", doc.get("priority"))
-	equal(t, "medium", doc.get("effort"))
-	equal(t, "[]", doc.get("tags"))
-	equal(t, today(), doc.get("created"))
-	equal(t, "", doc.get("closed"))
-	equal(t, "", doc.get("bookmark"))
-	equal(t, "", doc.get("deferred-from"))
-	equal(t, "", doc.get("owner"))
-	equal(t, "", doc.get("approver"))
-	equal(t, "[]", doc.get("workspaces"))
-	equal(t, "{}", doc.get("metadata"))
-	isTrue(t, slices.ContainsFunc(doc.body, func(l string) bool { return l == "# Retry backoff" }), "the body has the title")
+	equal(t, "Retry backoff", doc.Get("title"))
+	equal(t, "open", doc.Get("state"))
+	equal(t, "", doc.Get("resolution"))
+	equal(t, "medium", doc.Get("priority"))
+	equal(t, "medium", doc.Get("effort"))
+	equal(t, "[]", doc.Get("tags"))
+	equal(t, today(), doc.Get("created"))
+	equal(t, "", doc.Get("closed"))
+	equal(t, "", doc.Get("bookmark"))
+	equal(t, "", doc.Get("deferred-from"))
+	equal(t, "", doc.Get("owner"))
+	equal(t, "", doc.Get("approver"))
+	equal(t, "[]", doc.Get("workspaces"))
+	equal(t, "{}", doc.Get("metadata"))
+	isTrue(t, slices.ContainsFunc(doc.Body, func(l string) bool { return l == "# Retry backoff" }), "the body has the title")
 }
 
 func TestNewRemovesTemplateInstructionsAndKeepsInlineComments(t *testing.T) {
@@ -39,8 +39,8 @@ func TestNewRemovesTemplateInstructionsAndKeepsInlineComments(t *testing.T) {
 
 	doc := r.frontmatter("issues/open/retry-backoff.md")
 
-	isTrue(t, !slices.ContainsFunc(doc.front, func(l string) bool { return strings.HasPrefix(strings.TrimSpace(l), "#") }), "no instruction lines")
-	isTrue(t, slices.ContainsFunc(doc.front, func(l string) bool { return strings.HasPrefix(l, "state: open ") && strings.Contains(l, " # ") }), "the state line keeps its comment")
+	isTrue(t, !slices.ContainsFunc(doc.Front, func(l string) bool { return strings.HasPrefix(strings.TrimSpace(l), "#") }), "no instruction lines")
+	isTrue(t, slices.ContainsFunc(doc.Front, func(l string) bool { return strings.HasPrefix(l, "state: open ") && strings.Contains(l, " # ") }), "the state line keeps its comment")
 }
 
 func TestNewSetsTheGivenOptions(t *testing.T) {
@@ -60,15 +60,15 @@ func TestNewSetsTheGivenOptions(t *testing.T) {
 
 	equal(t, 0, res.exit)
 	doc := r.frontmatter("issues/in-progress/retry-backoff.md")
-	equal(t, "Add retry backoff", doc.get("title"))
-	equal(t, "high", doc.get("priority"))
-	equal(t, "large", doc.get("effort"))
-	equal(t, "[plan, widget-scheduler, repo]", doc.get("tags"))
-	equal(t, "alice", doc.get("owner"))
-	equal(t, "alice", doc.get("approver"))
-	equal(t, "[retry-backoff-work]", doc.get("workspaces"))
-	equal(t, `{session-id: "session-123"}`, doc.get("metadata"))
-	isTrue(t, slices.ContainsFunc(doc.body, func(l string) bool { return l == "# Add retry backoff" }), "the body has the title")
+	equal(t, "Add retry backoff", doc.Get("title"))
+	equal(t, "high", doc.Get("priority"))
+	equal(t, "large", doc.Get("effort"))
+	equal(t, "[plan, widget-scheduler, repo]", doc.Get("tags"))
+	equal(t, "alice", doc.Get("owner"))
+	equal(t, "alice", doc.Get("approver"))
+	equal(t, "[retry-backoff-work]", doc.Get("workspaces"))
+	equal(t, `{session-id: "session-123"}`, doc.Get("metadata"))
+	isTrue(t, slices.ContainsFunc(doc.Body, func(l string) bool { return l == "# Add retry backoff" }), "the body has the title")
 }
 
 func TestNewSetsMultipleMetadataEntries(t *testing.T) {
@@ -78,7 +78,7 @@ func TestNewSetsMultipleMetadataEntries(t *testing.T) {
 
 	equal(t, 0, res.exit)
 	doc := r.frontmatter("issues/open/open-issue-test.md")
-	equal(t, `{note: "hello", session-id: "session-123"}`, doc.get("metadata"))
+	equal(t, `{note: "hello", session-id: "session-123"}`, doc.Get("metadata"))
 }
 
 func TestNewQuotesTitlesWithSpecialCharacters(t *testing.T) {
@@ -88,8 +88,8 @@ func TestNewQuotesTitlesWithSpecialCharacters(t *testing.T) {
 	r.mustRun("new", "quoted-title-test", "--title", title)
 
 	doc := r.frontmatter("issues/open/quoted-title-test.md")
-	equal(t, title, doc.get("title"))
-	isTrue(t, slices.ContainsFunc(doc.front, func(l string) bool { return l == `title: "Spike: try \"quotes\" # here"` }), "the title is quoted")
+	equal(t, title, doc.Get("title"))
+	isTrue(t, slices.ContainsFunc(doc.Front, func(l string) bool { return l == `title: "Spike: try \"quotes\" # here"` }), "the title is quoted")
 }
 
 func TestNewWritesDeferredFromAsAQuotedValue(t *testing.T) {
@@ -106,8 +106,8 @@ func TestNewWritesDeferredFromAsAQuotedValue(t *testing.T) {
 			r.mustRun("new", "deferred-work-test", "--deferred-from", c.input)
 
 			doc := r.frontmatter("issues/open/deferred-work-test.md")
-			equal(t, c.expected, doc.get("deferred-from"))
-			isTrue(t, slices.ContainsFunc(doc.front, func(l string) bool { return strings.HasPrefix(l, `deferred-from: "`+c.expected+`"`) }), "the value is quoted")
+			equal(t, c.expected, doc.Get("deferred-from"))
+			isTrue(t, slices.ContainsFunc(doc.Front, func(l string) bool { return strings.HasPrefix(l, `deferred-from: "`+c.expected+`"`) }), "the value is quoted")
 		})
 	}
 }
@@ -174,7 +174,7 @@ func TestNewDefaultsAClosedIssueToCompleted(t *testing.T) {
 
 	equal(t, 0, res.exit)
 	equal(t, "", res.error)
-	equal(t, "completed", r.frontmatter("issues/closed/closed-issue-test.md").get("resolution"))
+	equal(t, "completed", r.frontmatter("issues/closed/closed-issue-test.md").Get("resolution"))
 }
 
 func TestNewCreatesAClosedIssueWithAResolution(t *testing.T) {
@@ -185,9 +185,9 @@ func TestNewCreatesAClosedIssueWithAResolution(t *testing.T) {
 	equal(t, 0, res.exit)
 	equal(t, "issues/closed/closed-issue-test.md", strings.TrimSpace(res.output))
 	doc := r.frontmatter("issues/closed/closed-issue-test.md")
-	equal(t, "closed", doc.get("state"))
-	equal(t, "abandoned", doc.get("resolution"))
-	equal(t, today(), doc.get("closed"))
+	equal(t, "closed", doc.Get("state"))
+	equal(t, "abandoned", doc.Get("resolution"))
+	equal(t, today(), doc.Get("closed"))
 }
 
 func TestNewRejectsAResolutionForAnIssueThatIsNotClosed(t *testing.T) {
@@ -218,7 +218,7 @@ func TestNewDoesNotWarnWhenAnInProgressIssueHasABookmark(t *testing.T) {
 
 	equal(t, 0, res.exit)
 	equal(t, "", res.error)
-	equal(t, "ai/work", r.frontmatter("issues/in-progress/started-issue-test.md").get("bookmark"))
+	equal(t, "ai/work", r.frontmatter("issues/in-progress/started-issue-test.md").Get("bookmark"))
 }
 
 func TestNewSetsContextReplacingThePlaceholder(t *testing.T) {
@@ -229,7 +229,7 @@ func TestNewSetsContextReplacingThePlaceholder(t *testing.T) {
 	equal(t, 0, res.exit)
 	equal(t, "", res.error)
 	doc := r.frontmatter("issues/open/context-test.md")
-	body := strings.Join(doc.body, "\n")
+	body := strings.Join(doc.Body, "\n")
 	contains(t, body, "## Context\n\nSteps to reproduce: click the button twice.\n\n## Acceptance criteria")
 	isTrue(t, !strings.Contains(body, "<Give the background"), "the placeholder is gone")
 }
@@ -281,7 +281,7 @@ func TestNewAcceptsATitleWithUnicodeText(t *testing.T) {
 
 	r.mustRun("new", "fix-login-bug", "--title", "Fix café ✓ 日本")
 
-	equal(t, "Fix café ✓ 日本", r.frontmatter("issues/open/fix-login-bug.md").get("title"))
+	equal(t, "Fix café ✓ 日本", r.frontmatter("issues/open/fix-login-bug.md").Get("title"))
 }
 
 func TestNewRejectsATagWithASpace(t *testing.T) {
@@ -322,8 +322,8 @@ func TestNewTakesMoreThanOneDependency(t *testing.T) {
 	r.mustRun("new", "comma-issue-test", "--depends-on", "first-issue-test,second-issue-test")
 	r.mustRun("new", "repeated-issue-test", "--depends-on", "first-issue-test", "--depends-on", "third-issue-test,first-issue-test")
 
-	equalSlices(t, []string{"first-issue-test", "second-issue-test"}, parseDependsOn(r.frontmatter("issues/open/comma-issue-test.md").get("depends-on")))
-	equalSlices(t, []string{"first-issue-test", "third-issue-test"}, parseDependsOn(r.frontmatter("issues/open/repeated-issue-test.md").get("depends-on")))
+	equalSlices(t, []string{"first-issue-test", "second-issue-test"}, parseDependsOn(r.frontmatter("issues/open/comma-issue-test.md").Get("depends-on")))
+	equalSlices(t, []string{"first-issue-test", "third-issue-test"}, parseDependsOn(r.frontmatter("issues/open/repeated-issue-test.md").Get("depends-on")))
 }
 
 func TestNewNamesTheDependencyThatDoesNotExist(t *testing.T) {
@@ -357,7 +357,7 @@ func TestNewMakesTheNameFromTheTitle(t *testing.T) {
 	again := r.mustRun("new", "--title", "Fix the login bug")
 
 	equal(t, "issues/open/fix-login-bug.md\n", res.output)
-	equal(t, "Fix the login bug", r.frontmatter("issues/open/fix-login-bug.md").get("title"))
+	equal(t, "Fix the login bug", r.frontmatter("issues/open/fix-login-bug.md").Get("title"))
 	equal(t, "issues/open/fix-login-bug-2.md\n", again.output)
 }
 

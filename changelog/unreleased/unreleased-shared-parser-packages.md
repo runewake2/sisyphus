@@ -1,0 +1,34 @@
+# Unreleased: shared parser packages
+
+- Date: 2026-11-20
+- Bookmark: samw/ai/share-parser-libraries
+- Components: cli, issue-files
+- Changelog: The rules that read issue files, Markdown, and wikilinks are in internal packages that every command of the repo can use. The behavior does not change.
+
+## Summary
+
+The parser of issue files and the Markdown rules move from `package main` of `cmd/sisyphus` to
+internal packages, so that the dash and hephaestus can use the same rules.
+
+## Changes
+
+- `internal/markdown`: `SplitLines`, `OutsideCodeFences`, `Fence`, `Headings`, `HeadingLevel`,
+  `HeadingPattern`, `Section`, `SectionBounds`, and `ReplaceSection`.
+- `internal/issuefile`: `Document` with `Parse`, `Load`, `LoadHeader`, `Get`, `Set`, `Render`,
+  `Lines`, and `Save`; `ParseField`, `Quote`, `Unquote`, `ParseList`, `FormatList`,
+  `ParseMetadata`, `FormatMetadata`, and `WriteFileAtomically`.
+- `cmd/sisyphus`: uses the packages. The tests of the parser are in their packages.
+
+## Decisions
+
+- [[0005-shared-parser-packages-in-internal]]
+
+## Issues
+
+- Started [[share-parser-libraries]].
+- Closed [[markdown-and-issuefile-packages]].
+
+## Notes
+
+The work is based on `samw/ai/dashboard-command`, at the top of the unlanded work on
+`run-checks` and the dash.

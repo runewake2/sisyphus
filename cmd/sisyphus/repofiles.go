@@ -8,6 +8,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/runewake2/sisyphus/internal/markdown"
 )
 
 // repoFiles returns every file of the repo that a wikilink can point to, as absolute paths, without
@@ -83,7 +85,7 @@ func gitignoreRules(root string) func(rel string, isDir bool) bool {
 		anchored, dirOnly bool
 	}
 	var rules []rule
-	for _, line := range splitLines(string(content)) {
+	for _, line := range markdown.SplitLines(string(content)) {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "!") {
 			continue

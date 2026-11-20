@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/runewake2/sisyphus/internal/markdown"
 )
 
 func TestLintPassesACleanRepo(t *testing.T) {
@@ -165,7 +167,7 @@ func TestLintGivesTheRightLineForALinkInAnIssue(t *testing.T) {
 	r := newTestRepo(t)
 	r.mustRun("new", "first-issue-test")
 	r.mustRun("edit", "first-issue-test", "Notes", "See [[nowhere-at-all]].")
-	r.write("issues/open/crlf-issue-test.md", utf8BOM+strings.ReplaceAll(r.read("issues/open/first-issue-test.md"), "\n", "\r\n"))
+	r.write("issues/open/crlf-issue-test.md", markdown.UTF8BOM+strings.ReplaceAll(r.read("issues/open/first-issue-test.md"), "\n", "\r\n"))
 	line := 0
 	for i, l := range strings.Split(r.read("issues/open/first-issue-test.md"), "\n") {
 		if strings.Contains(l, "[[nowhere-at-all]]") {

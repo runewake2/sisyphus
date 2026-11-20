@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/runewake2/sisyphus/internal/issuefile"
 	"github.com/spf13/cobra"
 )
 
@@ -96,7 +97,7 @@ func (s claimStore) put(c claim) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomically(path, append(data, '\n'))
+	return issuefile.WriteFileAtomically(path, append(data, '\n'))
 }
 
 func (s claimStore) remove(name string) {

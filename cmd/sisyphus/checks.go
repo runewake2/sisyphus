@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/runewake2/sisyphus/internal/issuefile"
+	"github.com/runewake2/sisyphus/internal/markdown"
 	"github.com/spf13/cobra"
 )
 
@@ -199,7 +201,7 @@ type criteriaProblem struct {
 // check, and the check lines that are not valid. A check line is "check: `<command>`", indented
 // below its item.
 func parseCriteria(body []string) ([]criterion, []criteriaProblem) {
-	start, end, ok := sectionBounds(body, criteriaSection)
+	start, end, ok := markdown.SectionBounds(body, criteriaSection)
 	if !ok {
 		return nil, nil
 	}
@@ -207,7 +209,7 @@ func parseCriteria(body []string) ([]criterion, []criteriaProblem) {
 	var criteria []criterion
 	var problems []criteriaProblem
 	current, currentIndent := -1, 0
-	for _, i := range outsideCodeFences(section) {
+	for _, i := range markdown.OutsideCodeFences(section) {
 		line, index := section[i], start+1+i
 		if strings.TrimSpace(line) == "" {
 			continue
@@ -270,20 +272,20 @@ func parseChecks(body []string) ([]criterion, map[string]script, []criteriaProbl
 // whose language selects the interpreter.
 func parseScripts(body []string) (map[string]script, []criteriaProblem) {
 	start, end := -1, len(body)
-	var outer fence
+	var outer markdown.Fence
 	for i, line := range body {
-		if outer.inCode(line) {
+		if outer.InCode(line) {
 			continue
 		}
-		match := headingPattern.FindStringSubmatch(line)
-		if match == nil || headingLevel(line) > 2 {
+		match := markdown.HeadingPattern.FindStringSubmatch(line)
+		if match == nil || markdown.HeadingLevel(line) > 2 {
 			continue
 		}
 		if start >= 0 {
 			end = i
 			break
 		}
-		if headingLevel(line) == 2 && strings.EqualFold(match[1], scriptsSection) {
+		if markdown.HeadingLevel(line) == 2 && strings.EqualFold(match[1], scriptsSection) {
 			start = i
 		}
 	}
@@ -309,12 +311,12 @@ func parseScripts(body []string) (map[string]script, []criteriaProblem) {
 		}
 		current = nil
 	}
-	var f fence
+	var f markdown.Fence
 	blockStart, blockCount := -1, 0
 	for i := start + 1; i < end; i++ {
 		line := body[i]
-		wasOpen := f.open()
-		inCode := f.inCode(line)
+		wasOpen := f.Open()
+		inCode := f.InCode(line)
 		switch {
 		case !wasOpen && inCode:
 			blockStart = i
@@ -336,22 +338,22 @@ func parseScripts(body []string) (map[string]script, []criteriaProblem) {
 				language = "?"
 			}
 			current.language = language
-		case wasOpen && !f.open():
+		case wasOpen && !f.Open():
 			blockStart = -1
 		case inCode:
 			if current != nil && blockCount == 1 && current.language != "?" {
 				current.code = append(current.code, line)
 			}
-		case headingPattern.MatchString(line) && headingLevel(line) == 3:
+		case markdown.HeadingPattern.MatchString(line) && markdown.HeadingLevel(line) == 3:
 			finish()
-			name := headingPattern.FindStringSubmatch(line)[1]
+			name := markdown.HeadingPattern.FindStringSubmatch(line)[1]
 			if !scriptNamePattern.MatchString(name) {
 				add(i, "the script name %q is not lowercase kebab-case, for example claims-survive-restart", name)
 			}
 			current, blockCount = &script{name: name, line: i}, 0
 		}
 	}
-	if f.open() {
+	if f.Open() {
 		add(blockStart, "the code block has no closing fence")
 		current = nil
 	}
@@ -500,7 +502,7 @@ func runChecks(ctx context.Context, root, reference string, o runChecksOptions, 
 	if err != nil {
 		return checksReport{}, err
 	}
-	criteria, scripts, problems := parseChecks(doc.body)
+	criteria, scripts, problems := parseChecks(doc.Body)
 	if len(problems) > 0 {
 		p := problems[0]
 		return checksReport{}, fmt.Errorf("%s:%d: %s. Fix the line, then run the checks again.", relative(root, issue.path), fileLine(doc, p.line), p.problem)
@@ -510,7 +512,7 @@ func runChecks(ctx context.Context, root, reference string, o runChecksOptions, 
 		return checksReport{}, err
 	}
 	report := checksReport{Name: name, Path: relative(root, issue.path), Checks: []checkResult{}, ManualCriteria: []manualCriterion{}}
-	report.Dir, err = checkDir(root, o.dir, parseMetadata(doc.get("metadata")))
+	report.Dir, err = checkDir(root, o.dir, issuefile.ParseMetadata(doc.Get("metadata")))
 	if err != nil {
 		return checksReport{}, err
 	}
@@ -554,7 +556,7 @@ func runChecks(ctx context.Context, root, reference string, o runChecksOptions, 
 			} else {
 				report.Failed++
 			}
-			if line := doc.body[criteria[max(result.Number-1, 0)].line]; result.Number > 0 && checkedLine(line, result.Status == "pass", date) != line {
+			if line := doc.Body[criteria[max(result.Number-1, 0)].line]; result.Number > 0 && checkedLine(line, result.Status == "pass", date) != line {
 				report.Changed++
 			}
 		}
@@ -641,7 +643,7 @@ func writeCheckResults(root, name string, results []checkResult, date string) (s
 	if err != nil {
 		return "", err
 	}
-	criteria, _ := parseCriteria(doc.body)
+	criteria, _ := parseCriteria(doc.Body)
 	used := map[int]bool{}
 	for _, result := range results {
 		if result.Number == 0 {
@@ -661,10 +663,10 @@ func writeCheckResults(root, name string, results []checkResult, date string) (s
 		if target >= 0 {
 			used[target] = true
 			line := criteria[target].line
-			doc.body[line] = checkedLine(doc.body[line], result.Status == "pass", date)
+			doc.Body[line] = checkedLine(doc.Body[line], result.Status == "pass", date)
 		}
 	}
-	if err := doc.save(issue.path); err != nil {
+	if err := doc.Save(issue.path); err != nil {
 		return "", err
 	}
 	return relative(root, issue.path), nil
@@ -791,7 +793,7 @@ func runCheck(ctx context.Context, dir string, timeout time.Duration, argv []str
 
 // tail returns the last n lines of text.
 func tail(text string, n int) string {
-	lines := splitLines(strings.TrimRight(text, "\n"))
+	lines := markdown.SplitLines(strings.TrimRight(text, "\n"))
 	if len(lines) > n {
 		lines = append([]string{fmt.Sprintf("… %d lines left out", len(lines)-n)}, lines[len(lines)-n:]...)
 	}
@@ -799,8 +801,8 @@ func tail(text string, n int) string {
 }
 
 // fileLine returns the line number in the file of the body line at index.
-func fileLine(doc *document, index int) int {
-	return len(doc.front) + 2 + index + 1
+func fileLine(doc *issuefile.Document, index int) int {
+	return len(doc.Front) + 2 + index + 1
 }
 
 // interruptible returns a context that an interrupt or a SIGTERM cancels. A check runs in its own
@@ -905,7 +907,7 @@ func writeChecksText(out io.Writer, report checksReport, o runChecksOptions) {
 			if history := c.history(); history != "" {
 				fmt.Fprintf(out, "      %s\n", history)
 			}
-			for _, line := range splitLines(c.Code) {
+			for _, line := range markdown.SplitLines(c.Code) {
 				fmt.Fprintf(out, "        %s\n", line)
 			}
 			continue
@@ -914,7 +916,7 @@ func writeChecksText(out io.Writer, report checksReport, o runChecksOptions) {
 		if c.Status == "fail" {
 			fmt.Fprintf(out, "            exit code %d\n", c.ExitCode)
 		}
-		for _, line := range splitLines(c.Output) {
+		for _, line := range markdown.SplitLines(c.Output) {
 			fmt.Fprintf(out, "            %s\n", line)
 		}
 	}

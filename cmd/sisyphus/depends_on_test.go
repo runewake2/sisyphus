@@ -10,7 +10,7 @@ func TestDependsOnNewIssuesHaveNoDependenciesByDefault(t *testing.T) {
 	r := newTestRepo(t)
 	r.mustRun("new", "depends-on-test")
 
-	equal(t, "[]", r.frontmatter("issues/open/depends-on-test.md").get("depends-on"))
+	equal(t, "[]", r.frontmatter("issues/open/depends-on-test.md").Get("depends-on"))
 }
 
 func TestNewSetsDependsOnAsAQuotedWikilink(t *testing.T) {
@@ -22,7 +22,7 @@ func TestNewSetsDependsOnAsAQuotedWikilink(t *testing.T) {
 	equal(t, 0, res.exit)
 	equal(t, "", res.error)
 	doc := r.frontmatter("issues/open/depends-on-test.md")
-	equal(t, `["[[blocking-issue-test]]"]`, doc.get("depends-on"))
+	equal(t, `["[[blocking-issue-test]]"]`, doc.Get("depends-on"))
 }
 
 func TestNewRefusesADependsOnThatDoesNotExist(t *testing.T) {
@@ -48,16 +48,16 @@ func TestDependsOnAddsAndRemovesOneDependency(t *testing.T) {
 	addAnother := r.run("depends-on", "depends-on-test", "other-blocking-issue-test")
 	equal(t, 0, addAnother.exit)
 	doc := r.frontmatter("issues/in-progress/depends-on-test.md")
-	equal(t, `["[[blocking-issue-test]]", "[[other-blocking-issue-test]]"]`, doc.get("depends-on"))
-	isTrue(t, slices.ContainsFunc(doc.front, func(l string) bool { return strings.HasPrefix(l, "depends-on: ") && strings.Contains(l, " # ") }), "the line keeps its comment")
+	equal(t, `["[[blocking-issue-test]]", "[[other-blocking-issue-test]]"]`, doc.Get("depends-on"))
+	isTrue(t, slices.ContainsFunc(doc.Front, func(l string) bool { return strings.HasPrefix(l, "depends-on: ") && strings.Contains(l, " # ") }), "the line keeps its comment")
 
 	removeOne := r.run("depends-on", "depends-on-test", "blocking-issue-test", "--clear")
 	equal(t, 0, removeOne.exit)
-	equal(t, `["[[other-blocking-issue-test]]"]`, r.frontmatter("issues/in-progress/depends-on-test.md").get("depends-on"))
+	equal(t, `["[[other-blocking-issue-test]]"]`, r.frontmatter("issues/in-progress/depends-on-test.md").Get("depends-on"))
 
 	clearAll := r.run("depends-on", "depends-on-test", "--clear")
 	equal(t, 0, clearAll.exit)
-	equal(t, "[]", r.frontmatter("issues/in-progress/depends-on-test.md").get("depends-on"))
+	equal(t, "[]", r.frontmatter("issues/in-progress/depends-on-test.md").Get("depends-on"))
 }
 
 func TestDependsOnIsIdempotent(t *testing.T) {
@@ -68,7 +68,7 @@ func TestDependsOnIsIdempotent(t *testing.T) {
 	r.mustRun("depends-on", "depends-on-test", "blocking-issue-test")
 	r.mustRun("depends-on", "depends-on-test", "blocking-issue-test")
 
-	equal(t, `["[[blocking-issue-test]]"]`, r.frontmatter("issues/open/depends-on-test.md").get("depends-on"))
+	equal(t, `["[[blocking-issue-test]]"]`, r.frontmatter("issues/open/depends-on-test.md").Get("depends-on"))
 }
 
 func TestDependsOnRejectsSelfDependency(t *testing.T) {
@@ -91,7 +91,7 @@ func TestDependsOnRejectsACycle(t *testing.T) {
 
 	equal(t, 1, res.exit)
 	contains(t, res.error, "would create a cycle")
-	equal(t, "[]", r.frontmatter("issues/open/issue-b-test.md").get("depends-on"))
+	equal(t, "[]", r.frontmatter("issues/open/issue-b-test.md").Get("depends-on"))
 }
 
 func TestDependsOnRejectsATransitiveCycle(t *testing.T) {

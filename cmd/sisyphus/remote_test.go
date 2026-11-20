@@ -10,7 +10,7 @@ func TestRemoteNewIssuesHaveNoRemoteByDefault(t *testing.T) {
 	r := newTestRepo(t)
 	r.mustRun("new", "remote-issue-test")
 
-	equal(t, "", r.frontmatter("issues/open/remote-issue-test.md").get("remote"))
+	equal(t, "", r.frontmatter("issues/open/remote-issue-test.md").Get("remote"))
 }
 
 func TestNewSetsTheRemoteAsAQuotedURL(t *testing.T) {
@@ -21,8 +21,8 @@ func TestNewSetsTheRemoteAsAQuotedURL(t *testing.T) {
 	equal(t, 0, res.exit)
 	equal(t, "", res.error)
 	doc := r.frontmatter("issues/open/remote-issue-test.md")
-	equal(t, "https://github.com/acme/widgets/issues/42", doc.get("remote"))
-	isTrue(t, slices.ContainsFunc(doc.front, func(l string) bool {
+	equal(t, "https://github.com/acme/widgets/issues/42", doc.Get("remote"))
+	isTrue(t, slices.ContainsFunc(doc.Front, func(l string) bool {
 		return strings.HasPrefix(l, `remote: "https://github.com/acme/widgets/issues/42"`)
 	}), "the remote is quoted")
 }
@@ -46,13 +46,13 @@ func TestRemoteSetsAndClearsTheRemote(t *testing.T) {
 	equal(t, 0, set.exit)
 	equal(t, "issues/in-progress/remote-issue-test.md", strings.TrimSpace(set.output))
 	doc := r.frontmatter("issues/in-progress/remote-issue-test.md")
-	equal(t, "https://github.com/acme/widgets/issues/42", doc.get("remote"))
-	isTrue(t, slices.ContainsFunc(doc.front, func(l string) bool { return strings.HasPrefix(l, "remote: ") && strings.Contains(l, " # ") }), "the remote line keeps its comment")
+	equal(t, "https://github.com/acme/widgets/issues/42", doc.Get("remote"))
+	isTrue(t, slices.ContainsFunc(doc.Front, func(l string) bool { return strings.HasPrefix(l, "remote: ") && strings.Contains(l, " # ") }), "the remote line keeps its comment")
 
 	clear := r.run("remote", "remote-issue-test", "--clear")
 
 	equal(t, 0, clear.exit)
-	equal(t, "", r.frontmatter("issues/in-progress/remote-issue-test.md").get("remote"))
+	equal(t, "", r.frontmatter("issues/in-progress/remote-issue-test.md").Get("remote"))
 }
 
 func TestRemoteRejectsBothAURLAndClear(t *testing.T) {

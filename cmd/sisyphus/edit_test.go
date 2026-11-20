@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/runewake2/sisyphus/internal/markdown"
 )
 
 func TestEditReplacesASection(t *testing.T) {
@@ -23,11 +25,11 @@ func TestEditReplacesASection(t *testing.T) {
 func TestEditKeepsTheFrontmatter(t *testing.T) {
 	r := newTestRepo(t)
 	r.mustRun("new", "retry-backoff", "--priority", "high", "--tags", "plan")
-	before := r.frontmatter("issues/open/retry-backoff.md").front
+	before := r.frontmatter("issues/open/retry-backoff.md").Front
 
 	r.mustRun("edit", "retry-backoff", "Summary", "Retry with backoff.")
 
-	equalSlices(t, before, r.frontmatter("issues/open/retry-backoff.md").front)
+	equalSlices(t, before, r.frontmatter("issues/open/retry-backoff.md").Front)
 }
 
 func TestEditFillsTheResolutionOfAClosedIssue(t *testing.T) {
@@ -141,6 +143,6 @@ func TestEditAcceptsADeeperHeadingAndAHeadingInCode(t *testing.T) {
 
 	r.mustRun("edit", "fix-login-bug", "Notes", "--", "### Day 1\n\nfound it\n\n```\n## not a heading\n```")
 
-	section, _ := sectionIn(r.frontmatter("issues/open/fix-login-bug.md").body, "Notes")
+	section, _ := markdown.Section(r.frontmatter("issues/open/fix-login-bug.md").Body, "Notes")
 	contains(t, strings.Join(section, "\n"), "### Day 1")
 }

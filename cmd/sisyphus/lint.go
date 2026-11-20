@@ -5,6 +5,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/runewake2/sisyphus/internal/issuefile"
 )
 
 // lintProblem is one problem that sisyphus lint found: the file (relative to the repo root), the
@@ -58,7 +60,7 @@ func lintRepo(root string) lintResult {
 		for _, problem := range issueProblems(issue, doc) {
 			add(file, 0, "%s", problem)
 		}
-		_, _, criteriaProblems := parseChecks(doc.body)
+		_, _, criteriaProblems := parseChecks(doc.Body)
 		for _, p := range criteriaProblems {
 			add(file, fileLine(doc, p.line), "%s", p.problem)
 		}
@@ -69,7 +71,7 @@ func lintRepo(root string) lintResult {
 			}
 			add(file, 0, "the issue '%s' is in more than one state directory: %s", issue.name, strings.Join(paths, ", "))
 		}
-		if err := validateTags(doc.get("tags")); err != nil {
+		if err := validateTags(doc.Get("tags")); err != nil {
 			add(file, 0, "%s", strings.TrimSuffix(lowerFirst(err.Error()), "."))
 		}
 		report := func(format string, args ...any) { add(file, 0, format, args...) }
@@ -97,8 +99,8 @@ func lintRepo(root string) lintResult {
 		}
 		documents++
 		var rows []linkRow
-		if loaded, ok := x.docs[c.file]; ok && loaded.err == nil && !loaded.doc.headerOnly {
-			rows = checker.rowsOf(c.file, loaded.doc.lines(), false)
+		if loaded, ok := x.docs[c.file]; ok && loaded.err == nil && !loaded.doc.HeaderOnly() {
+			rows = checker.rowsOf(c.file, loaded.doc.Lines(), false)
 		} else {
 			var err error
 			if rows, err = checker.rows(c.file, false); err != nil {
@@ -136,8 +138,8 @@ func lintRepo(root string) lintResult {
 
 // lintParent reports a parent that does not name one existing issue, and returns the full name of the
 // parent that it names, or "" when there is none. Cycles are found later, for the whole graph.
-func lintParent(x *issueIndex, doc *document, report func(string, ...any)) string {
-	value := doc.get("parent")
+func lintParent(x *issueIndex, doc *issuefile.Document, report func(string, ...any)) string {
+	value := doc.Get("parent")
 	if value == "" {
 		return ""
 	}
@@ -155,9 +157,9 @@ func lintParent(x *issueIndex, doc *document, report func(string, ...any)) strin
 
 // lintDependsOn reports a depends-on entry that does not name one existing issue, and a dependency
 // on the issue itself, and returns the full names of the other issues that the entries name.
-func lintDependsOn(x *issueIndex, issue issueFile, doc *document, report func(string, ...any)) []string {
+func lintDependsOn(x *issueIndex, issue issueFile, doc *issuefile.Document, report func(string, ...any)) []string {
 	var names []string
-	for _, dependency := range parseDependsOn(doc.get("depends-on")) {
+	for _, dependency := range parseDependsOn(doc.Get("depends-on")) {
 		match, found, err := x.match(dependency)
 		switch {
 		case err != nil:

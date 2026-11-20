@@ -234,13 +234,13 @@ func TestTagsAreStoredInLowercaseAndMatchedWithoutRegardToCase(t *testing.T) {
 	r.mustRun("new", "hand-tag-test")
 	r.replaceIn("issues/open/hand-tag-test.md", "tags: []", "tags: [Bug]")
 
-	equal(t, "[bug, ui]", r.frontmatter("issues/open/new-tag-test.md").get("tags"))
+	equal(t, "[bug, ui]", r.frontmatter("issues/open/new-tag-test.md").Get("tags"))
 	output := r.mustRun("list", "--tags", "BUG").output
 	contains(t, output, "new-tag-test")
 	contains(t, output, "hand-tag-test")
 
 	r.mustRun("update", "hand-tag-test", "--add-tags", "BUG,Feature", "--remove-tags", "bug")
-	equal(t, "[feature]", r.frontmatter("issues/open/hand-tag-test.md").get("tags"))
+	equal(t, "[feature]", r.frontmatter("issues/open/hand-tag-test.md").Get("tags"))
 }
 
 func TestListAndSearchAcceptStateAll(t *testing.T) {

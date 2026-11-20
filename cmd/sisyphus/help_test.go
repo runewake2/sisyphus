@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/runewake2/sisyphus/internal/markdown"
 	"github.com/spf13/pflag"
 )
 
@@ -70,11 +71,11 @@ func TestEveryCommandPageHasTheSameSectionsAndItsFlags(t *testing.T) {
 			t.Errorf("%s: %v", cmd.Name(), err)
 			continue
 		}
-		lines := splitLines(string(page))
+		lines := markdown.SplitLines(string(page))
 		var sections []string
 		flagsText := ""
 		inFlags := false
-		for _, index := range outsideCodeFences(lines) {
+		for _, index := range markdown.OutsideCodeFences(lines) {
 			line := lines[index]
 			if strings.HasPrefix(line, "## ") {
 				sections = append(sections, strings.TrimPrefix(line, "## "))
@@ -99,12 +100,12 @@ func TestReadmeLinksWorkOnGitHub(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lines := splitLines(string(content))
+	lines := markdown.SplitLines(string(content))
 	for _, link := range wikilinks(lines) {
 		t.Errorf("README.md:%d: the wikilink %s does not render on GitHub; use a Markdown link", link.line, link.link)
 	}
 	markdownLink := regexp.MustCompile(`\]\(([^)#]+)(#[^)]*)?\)`)
-	for _, index := range outsideCodeFences(lines) {
+	for _, index := range markdown.OutsideCodeFences(lines) {
 		for _, match := range markdownLink.FindAllStringSubmatch(lines[index], -1) {
 			target := match[1]
 			if strings.Contains(target, "://") {

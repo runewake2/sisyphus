@@ -6,6 +6,8 @@ import (
 	"io"
 	"slices"
 	"strings"
+
+	"github.com/runewake2/sisyphus/internal/issuefile"
 )
 
 // keyPrefix reports whether line starts like a frontmatter field: a key of letters, "_" or "-",
@@ -19,9 +21,9 @@ func keyPrefix(line string) bool {
 // lines that sisyphus cannot read as one "key: value" field, values that open a quote, a list, or a
 // map and do not close it, a state field that does not match the state directory, and enum fields
 // with a value that is not valid. It does not check relationships or wikilinks; sisyphus lint does.
-func issueProblems(issue issueFile, doc *document) []string {
+func issueProblems(issue issueFile, doc *issuefile.Document) []string {
 	var problems []string
-	for _, line := range doc.front {
+	for _, line := range doc.Front {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			continue
@@ -30,16 +32,16 @@ func issueProblems(issue issueFile, doc *document) []string {
 			problems = append(problems, fmt.Sprintf("the frontmatter line %q is not a \"key: value\" field", line))
 			continue
 		}
-		f, ok := parseField(line)
+		f, ok := issuefile.ParseField(line)
 		if !ok {
 			problems = append(problems, fmt.Sprintf("the frontmatter line %q has a value that sisyphus cannot read", line))
 			continue
 		}
-		if problem := valueProblem(f.value); problem != "" {
-			problems = append(problems, fmt.Sprintf("the value of '%s' %s", f.key, problem))
+		if problem := valueProblem(f.Value); problem != "" {
+			problems = append(problems, fmt.Sprintf("the value of '%s' %s", f.Key, problem))
 		}
 	}
-	if recorded := doc.get("state"); recorded != issue.state {
+	if recorded := doc.Get("state"); recorded != issue.state {
 		problems = append(problems, fmt.Sprintf("its state field is '%s', but it is in issues/%s/", recorded, issue.state))
 	}
 	for _, field := range []struct {
@@ -51,7 +53,7 @@ func issueProblems(issue issueFile, doc *document) []string {
 		{"effort", efforts, false},
 		{"resolution", resolutions, true},
 	} {
-		value := doc.get(field.key)
+		value := doc.Get(field.key)
 		if value == "" && field.empty {
 			continue
 		}
@@ -91,7 +93,7 @@ func valueProblem(value string) string {
 
 // warnIssueProblems writes one warning for an issue file that has problems, or that sisyphus cannot
 // read at all. warnings can be nil, which means no warnings.
-func warnIssueProblems(x *issueIndex, issue issueFile, doc *document, err error, warnings io.Writer) {
+func warnIssueProblems(x *issueIndex, issue issueFile, doc *issuefile.Document, err error, warnings io.Writer) {
 	if warnings == nil {
 		return
 	}

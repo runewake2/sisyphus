@@ -1,12 +1,12 @@
 ---
 title: "Share the issue parser of sisyphus with the dash"
-state: open            # open | in-progress | closed. Must match the directory of the file.
-resolution:            # completed | abandoned. Set this only when state is closed.
+state: closed          # open | in-progress | closed. Must match the directory of the file.
+resolution: abandoned  # completed | abandoned. Set this only when state is closed.
 priority: low          # critical | high | medium | low
 effort: large          # small | medium | large | x-large
 tags: [dash]           # The components that the work touches, for example [widget-scheduler, plan]
 created: 2026-11-20
-closed:                # YYYY-MM-DD. Set this only when state is closed.
+closed: 2026-11-20     # YYYY-MM-DD. Set this only when state is closed.
 owner:                 # The person or agent working on the issue. Cleared when the issue returns to open.
 approver:              # The person or agent who accepts the issue when it closes.
 bookmark:              # samw/ai/<workspace-name> of the agent that does the work. Set this when work starts.
@@ -45,6 +45,5 @@ internal/dash/tracker is a port of the sisyphus parser and of the check rules (p
 
 ## Resolution
 
-<Complete this section when you close the issue.
-- Completed: tell what was done. Link to the changelog version and the decision records, for example `[[0.0.5]]`.
-- Abandoned: tell why the work stopped. Link to the issue or decision that replaces it, if one exists.>
+Replaced by [[share-parser-libraries]], which splits the work into sub-issues.
+

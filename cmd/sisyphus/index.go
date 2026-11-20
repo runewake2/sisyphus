@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/runewake2/sisyphus/internal/issuefile"
 )
 
 // issueIndex is every issue that one command can see. A command builds it once, so that the command
@@ -27,7 +29,7 @@ type issueIndex struct {
 }
 
 type loadedDocument struct {
-	doc *document
+	doc *issuefile.Document
 	err error
 }
 
@@ -221,7 +223,7 @@ func (x *issueIndex) canonical(reference string) string {
 
 // document parses the file of issue on the first call, and returns the same document after that. A
 // caller that changes the document changes it for the rest of the command.
-func (x *issueIndex) document(issue issueFile) (*document, error) {
+func (x *issueIndex) document(issue issueFile) (*issuefile.Document, error) {
 	if loaded, ok := x.docs[issue.path]; ok {
 		return loaded.doc, loaded.err
 	}
@@ -233,7 +235,7 @@ func (x *issueIndex) document(issue issueFile) (*document, error) {
 // header returns the frontmatter of issue, for a caller that does not use the body: the full document
 // when the command already read it, or else a document read only up to the end of its frontmatter.
 // A caller must not save it; save refuses a header.
-func (x *issueIndex) header(issue issueFile) (*document, error) {
+func (x *issueIndex) header(issue issueFile) (*issuefile.Document, error) {
 	if loaded, ok := x.docs[issue.path]; ok {
 		return loaded.doc, loaded.err
 	}
@@ -246,7 +248,7 @@ func (x *issueIndex) header(issue issueFile) (*document, error) {
 }
 
 // load finds the issue that reference gives and returns its full name, its file, and its document.
-func (x *issueIndex) load(reference string) (string, issueFile, *document, error) {
+func (x *issueIndex) load(reference string) (string, issueFile, *issuefile.Document, error) {
 	issue, err := x.find(issueName(reference))
 	if err != nil {
 		return "", issueFile{}, nil, err

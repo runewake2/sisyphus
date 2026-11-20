@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/runewake2/sisyphus/internal/issuefile"
 	"github.com/spf13/cobra"
 )
 
@@ -247,7 +248,7 @@ func completeIssues(findRoot func() (string, error), kind argumentKind, toComple
 		title := ""
 		if describe {
 			if doc, err := index.header(issue); err == nil {
-				title = doc.get("title")
+				title = doc.Get("title")
 			}
 		}
 		result = append(result, cobra.CompletionWithDesc(issue.name, title))
@@ -267,7 +268,7 @@ func completeSections(findRoot func() (string, error), reference, toComplete str
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
 	var result []cobra.Completion
-	for _, name := range sectionNames(doc.body) {
+	for _, name := range sectionNames(doc.Body) {
 		if strings.HasPrefix(strings.ToLower(name), strings.ToLower(toComplete)) {
 			result = append(result, name)
 		}
@@ -284,7 +285,7 @@ func tagsInUse(findRoot func() (string, error)) []string {
 		index.preload(issues, false)
 		for _, issue := range issues {
 			if doc, err := index.header(issue); err == nil {
-				tags = append(tags, parseList(doc.get("tags"))...)
+				tags = append(tags, issuefile.ParseList(doc.Get("tags"))...)
 			}
 		}
 	}

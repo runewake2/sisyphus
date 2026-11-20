@@ -15,6 +15,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/runewake2/sisyphus/internal/issuefile"
+	"github.com/runewake2/sisyphus/internal/markdown"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -82,7 +84,7 @@ func validName(name string) bool {
 // warnOpenDependencies warns when an issue is in progress while some of its depends-on issues are
 // not closed. depends-on means "must close before this one can start". It is a warning, not an
 // error, because a person may start blocked work on purpose.
-func warnOpenDependencies(x *issueIndex, name string, doc *document, warnings io.Writer) {
+func warnOpenDependencies(x *issueIndex, name string, doc *issuefile.Document, warnings io.Writer) {
 	if open := openDependencies(x, doc); len(open) > 0 {
 		warn(warnings, fmt.Sprintf("Issue '%s' is in progress, but it depends on issues that are not closed: %s.", name, strings.Join(open, ", ")))
 	}
@@ -100,10 +102,10 @@ func checkOpenWorkFields(state string, owner, bookmark *string) error {
 
 // setTitleHeading sets the first "# " heading of the body, outside code blocks, to title. A body
 // with no such heading does not change.
-func setTitleHeading(doc *document, title string) {
-	for _, index := range outsideCodeFences(doc.body) {
-		if headingPattern.MatchString(doc.body[index]) && headingLevel(doc.body[index]) == 1 {
-			doc.body[index] = "# " + title
+func setTitleHeading(doc *issuefile.Document, title string) {
+	for _, index := range markdown.OutsideCodeFences(doc.Body) {
+		if markdown.HeadingPattern.MatchString(doc.Body[index]) && markdown.HeadingLevel(doc.Body[index]) == 1 {
+			doc.Body[index] = "# " + title
 			return
 		}
 	}
@@ -140,7 +142,7 @@ func newIssue(root string, o newOptions, warnings io.Writer) (string, error) {
 	if !validName(o.name) {
 		message := fmt.Sprintf("Invalid issue name '%s'. Use 2-6 lowercase words in kebab-case, for example fix-login-bug, optionally below kebab-case directories, for example web/auth/fix-login-bug.", o.name)
 		if suggestion, err := uniqueSlug(root, o.name); err == nil && o.title == nil {
-			message += fmt.Sprintf(" To use it as the title, run: sisyphus new %s --title %s", suggestion, quote(o.name))
+			message += fmt.Sprintf(" To use it as the title, run: sisyphus new %s --title %s", suggestion, issuefile.Quote(o.name))
 		}
 		return "", errors.New(message)
 	}
@@ -198,7 +200,7 @@ func newIssue(root string, o newOptions, warnings io.Writer) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	doc.front = slices.DeleteFunc(doc.front, func(line string) bool {
+	doc.Front = slices.DeleteFunc(doc.Front, func(line string) bool {
 		return strings.HasPrefix(strings.TrimSpace(line), "#")
 	})
 
@@ -226,38 +228,38 @@ func newIssue(root string, o newOptions, warnings io.Writer) (string, error) {
 		remoteField = value
 	}
 
-	doc.set("title", quote(title))
+	doc.Set("title", issuefile.Quote(title))
 	applyState(doc, o.state, resolution)
-	doc.set("priority", o.priority)
-	doc.set("effort", o.effort)
-	doc.set("tags", formatTags(o.tags))
-	doc.set("created", today())
-	doc.set("owner", valueOrEmpty(o.owner))
-	doc.set("approver", valueOrEmpty(o.approver))
-	doc.set("bookmark", valueOrEmpty(o.bookmark))
+	doc.Set("priority", o.priority)
+	doc.Set("effort", o.effort)
+	doc.Set("tags", formatTags(o.tags))
+	doc.Set("created", today())
+	doc.Set("owner", valueOrEmpty(o.owner))
+	doc.Set("approver", valueOrEmpty(o.approver))
+	doc.Set("bookmark", valueOrEmpty(o.bookmark))
 	if o.workspace != nil {
 		addToList(doc, "workspaces", *o.workspace)
 	}
 	if len(o.metadata) > 0 {
-		doc.set("metadata", formatMetadata(o.metadata))
+		doc.Set("metadata", issuefile.FormatMetadata(o.metadata))
 	}
-	doc.set("deferred-from", deferred)
-	doc.set("parent", parentValue)
-	doc.set("remote", remoteField)
+	doc.Set("deferred-from", deferred)
+	doc.Set("parent", parentValue)
+	doc.Set("remote", remoteField)
 	if len(dependsOnValue) > 0 {
-		doc.set("depends-on", formatDependsOn(dependsOnValue))
+		doc.Set("depends-on", formatDependsOn(dependsOnValue))
 	}
-	for i, line := range doc.body {
+	for i, line := range doc.Body {
 		if line == "# <Title>" {
-			doc.body[i] = "# " + title
+			doc.Body[i] = "# " + title
 		}
 	}
 	if o.context != nil {
-		replaced, ok := replaceSection(doc.body, "Context", strings.Split(*o.context, "\n"))
+		replaced, ok := markdown.ReplaceSection(doc.Body, "Context", strings.Split(*o.context, "\n"))
 		if !ok {
-			return "", fmt.Errorf("--context fills the Context section, but issues/TEMPLATE.md has no Context section. Its sections are: %s.", strings.Join(sectionNames(doc.body), ", "))
+			return "", fmt.Errorf("--context fills the Context section, but issues/TEMPLATE.md has no Context section. Its sections are: %s.", strings.Join(sectionNames(doc.Body), ", "))
 		}
-		doc.body = replaced
+		doc.Body = replaced
 	}
 
 	claims := openClaims(root)
@@ -271,7 +273,7 @@ func newIssue(root string, o newOptions, warnings io.Writer) (string, error) {
 		return "", err
 	}
 	if o.state == "in-progress" {
-		if err := recordClaim(claims, o.name, doc.get("owner"), doc.get("bookmark")); err != nil {
+		if err := recordClaim(claims, o.name, doc.Get("owner"), doc.Get("bookmark")); err != nil {
 			return "", err
 		}
 	}
@@ -281,7 +283,7 @@ func newIssue(root string, o newOptions, warnings io.Writer) (string, error) {
 	if o.state == "in-progress" {
 		warnOpenDependencies(x, o.name, doc, warnings)
 	}
-	if o.state == "in-progress" && doc.get("owner") == "" {
+	if o.state == "in-progress" && doc.Get("owner") == "" {
 		warn(warnings, noOwnerWarning(o.name))
 	}
 	return relative(root, destination), nil
@@ -325,7 +327,7 @@ func updateIssue(root, reference, state string, o updateOptions, warnings io.Wri
 		return "", fmt.Errorf("Issue '%s' is closed, and a closed issue stays closed. For more work, create a new issue and link to [[%s]]. If the close was a mistake, reopen it with: sisyphus update %s %s --reopen", name, name, name, state)
 	}
 	if o.reopen {
-		note := fmt.Sprintf("%s: reopened with sisyphus update --reopen, because the close (resolution: %s, closed: %s) was a mistake.", today(), doc.get("resolution"), doc.get("closed"))
+		note := fmt.Sprintf("%s: reopened with sisyphus update --reopen, because the close (resolution: %s, closed: %s) was a mistake.", today(), doc.Get("resolution"), doc.Get("closed"))
 		appendToSection(doc, "Notes", note)
 	}
 	resolution := resolveResolution(state, o.resolution)
@@ -341,7 +343,7 @@ func updateIssue(root, reference, state string, o updateOptions, warnings io.Wri
 			o.owner = &owner
 		}
 	}
-	if err := checkClaim(name, current.state, state, doc.get("owner"), o, warnings); err != nil {
+	if err := checkClaim(name, current.state, state, doc.Get("owner"), o, warnings); err != nil {
 		return "", err
 	}
 	// A claim also tells the other workspaces of the repo (see claimStore).
@@ -352,85 +354,85 @@ func updateIssue(root, reference, state string, o updateOptions, warnings io.Wri
 			return "", err
 		}
 	}
-	if recorded := doc.get("state"); recorded != current.state {
+	if recorded := doc.Get("state"); recorded != current.state {
 		warn(warnings, fmt.Sprintf("The issue was in issues/%s/ but its state field was '%s'. The update corrects both.", current.state, recorded))
 	}
 
 	// When the state does not change and no --resolution is given, the resolution and the closed
 	// date stay: applyState would reset an abandoned issue to completed, and its closed date to today.
-	if keep := state == current.state && o.resolution == "" && doc.get("state") == state; !keep {
+	if keep := state == current.state && o.resolution == "" && doc.Get("state") == state; !keep {
 		applyState(doc, state, resolution)
 	}
 	if state == "open" {
-		doc.set("bookmark", "")
-		doc.set("owner", "")
+		doc.Set("bookmark", "")
+		doc.Set("owner", "")
 	} else {
 		if o.bookmark != nil {
-			doc.set("bookmark", *o.bookmark)
+			doc.Set("bookmark", *o.bookmark)
 		}
 		if o.owner != nil {
-			doc.set("owner", *o.owner)
+			doc.Set("owner", *o.owner)
 		}
 	}
 	if len(o.metadata) > 0 {
-		merged := parseMetadata(doc.get("metadata"))
+		merged := issuefile.ParseMetadata(doc.Get("metadata"))
 		for k, v := range o.metadata {
 			merged[k] = v
 		}
-		doc.set("metadata", formatMetadata(merged))
+		doc.Set("metadata", issuefile.FormatMetadata(merged))
 	}
 	if o.workspace != nil {
 		addToList(doc, "workspaces", *o.workspace)
 	}
 	if o.approver != nil {
-		doc.set("approver", *o.approver)
+		doc.Set("approver", *o.approver)
 	}
 	if o.priority != nil {
 		if err := oneOf("priority", *o.priority, priorities); err != nil {
 			return "", err
 		}
-		doc.set("priority", *o.priority)
+		doc.Set("priority", *o.priority)
 	}
 	if o.effort != nil {
 		if err := oneOf("effort", *o.effort, efforts); err != nil {
 			return "", err
 		}
-		doc.set("effort", *o.effort)
+		doc.Set("effort", *o.effort)
 	}
 	if o.tags != nil {
 		if err := validateTags(*o.tags); err != nil {
 			return "", err
 		}
-		doc.set("tags", formatTags(*o.tags))
+		doc.Set("tags", formatTags(*o.tags))
 	}
 	if o.addTags != "" || o.removeTags != "" {
 		if err := validateTags(o.addTags); err != nil {
 			return "", err
 		}
-		tags := parseList(doc.get("tags"))
-		for _, tag := range parseList(formatTags(o.addTags)) {
+		tags := issuefile.ParseList(doc.Get("tags"))
+		for _, tag := range issuefile.ParseList(formatTags(o.addTags)) {
 			if !containsFold(tags, tag) {
 				tags = append(tags, tag)
 			}
 		}
-		removed := parseList(o.removeTags)
+		removed := issuefile.ParseList(o.removeTags)
 		tags = slices.DeleteFunc(tags, func(tag string) bool { return containsFold(removed, tag) })
-		doc.set("tags", formatList(tags))
+		doc.Set("tags", issuefile.FormatList(tags))
 	}
 	if o.title != nil {
 		if err := validateTitle(*o.title); err != nil {
 			return "", err
 		}
-		doc.set("title", quote(*o.title))
+		doc.Set("title", issuefile.Quote(*o.title))
 		setTitleHeading(doc, *o.title)
 	}
-	if state == "in-progress" && doc.get("bookmark") == "" && usesJJ(root) {
+	if state == "in-progress" && doc.Get("bookmark") == "" && usesJJ(root) {
 		warn(warnings, noBookmarkWarning)
 	}
 	if state == "in-progress" {
 		warnOpenDependencies(x, name, doc, warnings)
 	}
-	if starts && doc.get("owner") == "" {
+	if starts && doc.Get("owner") == "" {
 		warn(warnings, noOwnerWarning(name))
 	}
 	if o.message != nil {
@@ -460,7 +462,7 @@ func updateIssue(root, reference, state string, o updateOptions, warnings io.Wri
 		if len(blocked) > 0 {
 			warn(warnings, fmt.Sprintf("Issue '%s' is closing, but these issues still depend on it: %s.", name, strings.Join(blocked, ", ")))
 		}
-		if section, ok := sectionIn(doc.body, "Resolution"); ok && isPlaceholder(section) {
+		if section, ok := markdown.Section(doc.Body, "Resolution"); ok && isPlaceholder(section) {
 			warn(warnings, fmt.Sprintf("The Resolution section of '%s' holds no text. Complete it with: sisyphus edit %s resolution \"<text>\"", name, name))
 		}
 	}
@@ -470,7 +472,7 @@ func updateIssue(root, reference, state string, o updateOptions, warnings io.Wri
 		return "", err
 	}
 	if claiming {
-		if err := recordClaim(claims, name, doc.get("owner"), doc.get("bookmark")); err != nil {
+		if err := recordClaim(claims, name, doc.Get("owner"), doc.Get("bookmark")); err != nil {
 			return "", err
 		}
 	}
@@ -516,8 +518,8 @@ func setParent(root, reference string, parent *string, warnings io.Writer) (stri
 			return "", err
 		}
 	}
-	doc.set("parent", value)
-	if err := doc.save(issue.path); err != nil {
+	doc.Set("parent", value)
+	if err := doc.Save(issue.path); err != nil {
 		return "", err
 	}
 	return relative(root, issue.path), nil
@@ -535,8 +537,8 @@ func setRemote(root, reference string, remote *string, warnings io.Writer) (stri
 			return "", err
 		}
 	}
-	doc.set("remote", value)
-	if err := doc.save(issue.path); err != nil {
+	doc.Set("remote", value)
+	if err := doc.Save(issue.path); err != nil {
 		return "", err
 	}
 	return relative(root, issue.path), nil
@@ -554,7 +556,7 @@ func editSection(root, reference, heading, text string, appendText bool) (string
 	if err := setSection(doc, name, heading, text, appendText); err != nil {
 		return "", err
 	}
-	if err := doc.save(issue.path); err != nil {
+	if err := doc.Save(issue.path); err != nil {
 		return "", err
 	}
 	return relative(root, issue.path), nil
@@ -563,44 +565,44 @@ func editSection(root, reference, heading, text string, appendText bool) (string
 // setSection replaces the text of the section named heading in the body of doc, or with appendText
 // adds it at the end. It checks the text the way sisyphus edit does: not empty, and no heading that
 // would split the section.
-func setSection(doc *document, name, heading, text string, appendText bool) error {
-	lines := splitLines(strings.TrimSpace(text))
+func setSection(doc *issuefile.Document, name, heading, text string, appendText bool) error {
+	lines := markdown.SplitLines(strings.TrimSpace(text))
 	if len(lines) == 0 {
 		return errors.New("The text is empty. Give the text for the section.")
 	}
-	start, _, ok := sectionBounds(doc.body, heading)
+	start, _, ok := markdown.SectionBounds(doc.Body, heading)
 	if !ok && strings.EqualFold(heading, scriptsSection) {
 		// The Checks section is optional, and an issue from before it existed has none.
-		for len(doc.body) > 0 && strings.TrimSpace(doc.body[len(doc.body)-1]) == "" {
-			doc.body = doc.body[:len(doc.body)-1]
+		for len(doc.Body) > 0 && strings.TrimSpace(doc.Body[len(doc.Body)-1]) == "" {
+			doc.Body = doc.Body[:len(doc.Body)-1]
 		}
-		doc.body = append(doc.body, "", "## "+scriptsSection, "")
-		start, _, ok = sectionBounds(doc.body, heading)
+		doc.Body = append(doc.Body, "", "## "+scriptsSection, "")
+		start, _, ok = markdown.SectionBounds(doc.Body, heading)
 	}
-	if !ok || headingLevel(doc.body[start]) < 2 {
-		return fmt.Errorf("Issue '%s' has no section '%s'. Its sections are: %s.", name, heading, strings.Join(sectionNames(doc.body), ", "))
+	if !ok || markdown.HeadingLevel(doc.Body[start]) < 2 {
+		return fmt.Errorf("Issue '%s' has no section '%s'. Its sections are: %s.", name, heading, strings.Join(sectionNames(doc.Body), ", "))
 	}
 	// A heading at the level of the section or above would end the section inside the text, and make
 	// a second section that a later edit could change instead of the real one.
-	level := headingLevel(doc.body[start])
-	for _, index := range outsideCodeFences(lines) {
-		if headingPattern.MatchString(lines[index]) && headingLevel(lines[index]) <= level {
+	level := markdown.HeadingLevel(doc.Body[start])
+	for _, index := range markdown.OutsideCodeFences(lines) {
+		if markdown.HeadingPattern.MatchString(lines[index]) && markdown.HeadingLevel(lines[index]) <= level {
 			return fmt.Errorf("The text has the heading %q, which would split the section '%s'. Use a heading with more than %d '#', or no heading.", lines[index], heading, level)
 		}
 	}
 	if appendText {
-		if current, _ := sectionIn(doc.body, heading); !isPlaceholder(current) {
+		if current, _ := markdown.Section(doc.Body, heading); !isPlaceholder(current) {
 			lines = slices.Concat(trimBlankLines(current), []string{""}, lines)
 		}
 	}
-	doc.body, _ = replaceSection(doc.body, heading, lines)
+	doc.Body, _ = markdown.ReplaceSection(doc.Body, heading, lines)
 	return nil
 }
 
 // appendToSection adds text at the end of the section named heading, after a blank line, or replaces
 // the section when it holds only the template placeholder. A body without the section does not change.
-func appendToSection(doc *document, heading, text string) {
-	current, ok := sectionIn(doc.body, heading)
+func appendToSection(doc *issuefile.Document, heading, text string) {
+	current, ok := markdown.Section(doc.Body, heading)
 	if !ok {
 		return
 	}
@@ -608,14 +610,14 @@ func appendToSection(doc *document, heading, text string) {
 	if !isPlaceholder(current) {
 		lines = slices.Concat(trimBlankLines(current), []string{""}, lines)
 	}
-	doc.body, _ = replaceSection(doc.body, heading, lines)
+	doc.Body, _ = markdown.ReplaceSection(doc.Body, heading, lines)
 }
 
 // sectionNames returns the headings of the sections that editSection can change: every heading below the title.
 func sectionNames(lines []string) []string {
 	var names []string
-	for _, index := range outsideCodeFences(lines) {
-		if match := headingPattern.FindStringSubmatch(lines[index]); match != nil && headingLevel(lines[index]) >= 2 {
+	for _, index := range markdown.OutsideCodeFences(lines) {
+		if match := markdown.HeadingPattern.FindStringSubmatch(lines[index]); match != nil && markdown.HeadingLevel(lines[index]) >= 2 {
 			names = append(names, match[1])
 		}
 	}
@@ -645,18 +647,18 @@ func remoteValue(raw string) (string, error) {
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
 		return "", fmt.Errorf("'%s' is not a URL.", raw)
 	}
-	return quote(raw), nil
+	return issuefile.Quote(raw), nil
 }
 
 // applyState sets the fields that follow from the state: only a closed issue has a resolution and a closed date.
-func applyState(doc *document, state, resolution string) {
+func applyState(doc *issuefile.Document, state, resolution string) {
 	closed := ""
 	if state == "closed" {
 		closed = today()
 	}
-	doc.set("state", state)
-	doc.set("resolution", resolution)
-	doc.set("closed", closed)
+	doc.Set("state", state)
+	doc.Set("resolution", resolution)
+	doc.Set("closed", closed)
 }
 
 func parentValueFor(x *issueIndex, reference, child string, warnings io.Writer) (string, error) {
@@ -685,7 +687,7 @@ func parentValueFor(x *issueIndex, reference, child string, warnings io.Writer) 
 		}
 		seen[ancestor] = true
 	}
-	return quote("[[" + parent + "]]"), nil
+	return issuefile.Quote("[[" + parent + "]]"), nil
 }
 
 // parentName returns the full name of the parent of the issue name, or "" when it has none.
@@ -698,7 +700,7 @@ func parentName(x *issueIndex, name string) string {
 	if err != nil {
 		return ""
 	}
-	return x.canonical(doc.get("parent"))
+	return x.canonical(doc.Get("parent"))
 }
 
 type subIssue struct {
@@ -711,7 +713,7 @@ func subIssues(x *issueIndex, name string) []subIssue {
 	x.preload(x.all(), false)
 	for _, issue := range x.all() {
 		doc, err := x.header(issue)
-		if err != nil || x.canonical(doc.get("parent")) != name {
+		if err != nil || x.canonical(doc.Get("parent")) != name {
 			continue
 		}
 		result = append(result, subIssue{name: issue.name, state: issue.state})
@@ -723,8 +725,8 @@ func subIssues(x *issueIndex, name string) []subIssue {
 // names, for example ["a", "b"].
 func parseDependsOn(value string) []string {
 	var names []string
-	for _, item := range parseList(value) {
-		if name := issueName(unquote(item)); name != "" {
+	for _, item := range issuefile.ParseList(value) {
+		if name := issueName(issuefile.Unquote(item)); name != "" {
 			names = append(names, name)
 		}
 	}
@@ -735,68 +737,9 @@ func parseDependsOn(value string) []string {
 func formatDependsOn(names []string) string {
 	items := make([]string, len(names))
 	for i, name := range names {
-		items[i] = quote("[[" + name + "]]")
+		items[i] = issuefile.Quote("[[" + name + "]]")
 	}
-	return formatList(items)
-}
-
-// parseMetadata reads a frontmatter value like `{session-id: "abc123", note: "a, b"}` into a map. It
-// splits the map only on commas outside quotes, so that a quoted value can hold commas, colons, and
-// escaped quotes: what formatMetadata writes, parseMetadata reads back the same.
-func parseMetadata(value string) map[string]string {
-	value = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(value), "{"), "}")
-	m := map[string]string{}
-	for _, item := range splitOutsideQuotes(value, ',') {
-		key, val, ok := strings.Cut(item, ":")
-		if !ok {
-			continue
-		}
-		if key = strings.TrimSpace(key); key != "" {
-			m[key] = unquote(strings.TrimSpace(val))
-		}
-	}
-	return m
-}
-
-// splitOutsideQuotes splits text on each separator that is not inside a double-quoted string (with
-// backslash escapes) or a single-quoted string.
-func splitOutsideQuotes(text string, separator rune) []string {
-	var parts []string
-	var quote rune
-	escaped := false
-	start := 0
-	for i, r := range text {
-		switch {
-		case escaped:
-			escaped = false
-		case quote == '"' && r == '\\':
-			escaped = true
-		case quote != 0:
-			if r == quote {
-				quote = 0
-			}
-		case r == '"' || r == '\'':
-			quote = r
-		case r == separator:
-			parts = append(parts, text[start:i])
-			start = i + utf8.RuneLen(r)
-		}
-	}
-	return append(parts, text[start:])
-}
-
-// formatMetadata writes a map back as a frontmatter value, with keys sorted for a deterministic diff.
-func formatMetadata(m map[string]string) string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	items := make([]string, len(keys))
-	for i, k := range keys {
-		items[i] = k + ": " + quote(m[k])
-	}
-	return "{" + strings.Join(items, ", ") + "}"
+	return issuefile.FormatList(items)
 }
 
 func setDependsOn(root, reference string, blocking *string, clear bool, warnings io.Writer) (string, error) {
@@ -805,7 +748,7 @@ func setDependsOn(root, reference string, blocking *string, clear bool, warnings
 	if err != nil {
 		return "", err
 	}
-	current := parseDependsOn(doc.get("depends-on"))
+	current := parseDependsOn(doc.Get("depends-on"))
 	switch {
 	case blocking == nil: // clear is guaranteed true by the caller: clear every dependency
 		current = nil
@@ -830,8 +773,8 @@ func setDependsOn(root, reference string, blocking *string, clear bool, warnings
 			current = append(current, added)
 		}
 	}
-	doc.set("depends-on", formatDependsOn(current))
-	if err := doc.save(issue.path); err != nil {
+	doc.Set("depends-on", formatDependsOn(current))
+	if err := doc.Save(issue.path); err != nil {
 		return "", err
 	}
 	return relative(root, issue.path), nil
@@ -881,7 +824,7 @@ func dependsOnReaches(x *issueIndex, start, target string, seen map[string]bool)
 	if err != nil {
 		return false
 	}
-	for _, next := range parseDependsOn(doc.get("depends-on")) {
+	for _, next := range parseDependsOn(doc.Get("depends-on")) {
 		if dependsOnReaches(x, x.canonical(next), target, seen) {
 			return true
 		}
@@ -898,7 +841,7 @@ func dependents(x *issueIndex, name string) []subIssue {
 		if err != nil {
 			continue
 		}
-		if slices.ContainsFunc(parseDependsOn(doc.get("depends-on")), func(dep string) bool { return x.canonical(dep) == name }) {
+		if slices.ContainsFunc(parseDependsOn(doc.Get("depends-on")), func(dep string) bool { return x.canonical(dep) == name }) {
 			result = append(result, subIssue{name: issue.name, state: issue.state})
 		}
 	}
@@ -1019,11 +962,11 @@ func uniqueSlug(root, text string) (string, error) {
 // instead of as an untracked delete-and-add. A file that git does not track gets a plain rename:
 // git mv refuses it. In a colocated jj repo that is every file that jj has not committed yet, and
 // jj detects the rename from content when it next snapshots the working copy.
-func saveIssue(root string, doc *document, from, to string) error {
+func saveIssue(root string, doc *issuefile.Document, from, to string) error {
 	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 		return err
 	}
-	if err := doc.save(from); err != nil {
+	if err := doc.Save(from); err != nil {
 		return err
 	}
 	if from == to {
@@ -1093,26 +1036,10 @@ func gitMove(root, from, to string) error {
 	return nil
 }
 
-// parseList reads a frontmatter value such as "[a, b]" into its items. An empty or missing value is an empty list.
-func parseList(value string) []string {
-	value = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(value), "["), "]")
-	var items []string
-	for _, item := range strings.Split(value, ",") {
-		if item = strings.TrimSpace(item); item != "" {
-			items = append(items, item)
-		}
-	}
-	return items
-}
-
-func formatList(items []string) string {
-	return "[" + strings.Join(items, ", ") + "]"
-}
-
 // validateTags rejects a tag with whitespace in a comma-separated list. Obsidian reads the tags
 // field as tags, and a tag there cannot contain a space.
 func validateTags(raw string) error {
-	for _, tag := range parseList(raw) {
+	for _, tag := range issuefile.ParseList(raw) {
 		if strings.IndexFunc(tag, unicode.IsSpace) >= 0 {
 			return fmt.Errorf("The tag '%s' has a space. A tag is one word; use '%s'.", tag, strings.Join(strings.Fields(tag), "-"))
 		}
@@ -1124,7 +1051,7 @@ func validateTags(raw string) error {
 // example "plan, Widget-Scheduler ,,repo" -> "[plan, widget-scheduler, repo]". Tags are stored in
 // lowercase, like the built-in tags, and compared without regard to case (see containsFold).
 func formatTags(raw string) string {
-	return formatList(parseList(strings.ToLower(raw)))
+	return issuefile.FormatList(issuefile.ParseList(strings.ToLower(raw)))
 }
 
 // containsFold reports whether items contains value, without regard to case.
@@ -1133,12 +1060,12 @@ func containsFold(items []string, value string) bool {
 }
 
 // addToList appends value to the frontmatter list field key, unless it is already there.
-func addToList(doc *document, key, value string) {
-	items := parseList(doc.get(key))
+func addToList(doc *issuefile.Document, key, value string) {
+	items := issuefile.ParseList(doc.Get(key))
 	if !slices.Contains(items, value) {
 		items = append(items, value)
 	}
-	doc.set(key, formatList(items))
+	doc.Set(key, issuefile.FormatList(items))
 }
 
 func checkResolution(state, resolution, unexpectedMessage string) error {
@@ -1170,17 +1097,17 @@ func deferredValue(x *issueIndex, reference string, warnings io.Writer) (string,
 	}
 	switch {
 	case found && !explicitLink:
-		return quote("[[" + match.name + "]]"), nil
+		return issuefile.Quote("[[" + match.name + "]]"), nil
 	case found:
-		return quote(r), nil
+		return issuefile.Quote(r), nil
 	case strings.Contains(r, "/") && !explicitLink:
-		return quote(r), nil
+		return issuefile.Quote(r), nil
 	}
 	warn(warnings, fmt.Sprintf("--deferred-from names no issue: '%s'. It is written as the link [[%s]]. A bookmark must contain '/'.", issueName(r), issueName(r)))
 	if explicitLink {
-		return quote(r), nil
+		return issuefile.Quote(r), nil
 	}
-	return quote("[[" + issueName(r) + "]]"), nil
+	return issuefile.Quote("[[" + issueName(r) + "]]"), nil
 }
 
 func capitalize(text string) string {
@@ -1224,30 +1151,30 @@ type issueView struct {
 // newIssueView returns the JSON form of an issue. Without all, the body leaves out the sections that
 // hold only template text, as show does, because they tell an author what to write, not a reader what
 // the issue is.
-func newIssueView(name string, doc *document, all bool) issueView {
-	body := doc.body
+func newIssueView(name string, doc *issuefile.Document, all bool) issueView {
+	body := doc.Body
 	if !all {
 		body = withoutTemplateSections(body)
 	}
 	return issueView{
 		Name:         name,
-		Title:        doc.get("title"),
-		State:        doc.get("state"),
-		Resolution:   doc.get("resolution"),
-		Priority:     doc.get("priority"),
-		Effort:       doc.get("effort"),
-		Tags:         parseList(doc.get("tags")),
-		Created:      doc.get("created"),
-		Closed:       doc.get("closed"),
-		Owner:        doc.get("owner"),
-		Approver:     doc.get("approver"),
-		Bookmark:     doc.get("bookmark"),
-		Workspaces:   parseList(doc.get("workspaces")),
-		DeferredFrom: doc.get("deferred-from"),
-		Parent:       doc.get("parent"),
-		DependsOn:    parseDependsOn(doc.get("depends-on")),
-		Remote:       doc.get("remote"),
-		Metadata:     parseMetadata(doc.get("metadata")),
+		Title:        doc.Get("title"),
+		State:        doc.Get("state"),
+		Resolution:   doc.Get("resolution"),
+		Priority:     doc.Get("priority"),
+		Effort:       doc.Get("effort"),
+		Tags:         issuefile.ParseList(doc.Get("tags")),
+		Created:      doc.Get("created"),
+		Closed:       doc.Get("closed"),
+		Owner:        doc.Get("owner"),
+		Approver:     doc.Get("approver"),
+		Bookmark:     doc.Get("bookmark"),
+		Workspaces:   issuefile.ParseList(doc.Get("workspaces")),
+		DeferredFrom: doc.Get("deferred-from"),
+		Parent:       doc.Get("parent"),
+		DependsOn:    parseDependsOn(doc.Get("depends-on")),
+		Remote:       doc.Get("remote"),
+		Metadata:     issuefile.ParseMetadata(doc.Get("metadata")),
 		Body:         strings.Join(body, "\n"),
 	}
 }

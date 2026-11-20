@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/runewake2/sisyphus/internal/markdown"
 )
 
 type candidate struct {
@@ -39,7 +41,6 @@ type wikilink struct {
 var (
 	wikilinkPattern   = regexp.MustCompile(`\[\[([^\[\]\r\n]+)\]\]`)
 	inlineCodePattern = regexp.MustCompile("`[^`]*`")
-	headingPattern    = regexp.MustCompile(`^#{1,6}\s+(.+?)\s*#*\s*$`)
 )
 
 // parseLink accepts [[target#heading|text]], #name, or a bare target.
@@ -265,13 +266,13 @@ func (c *linkChecker) rows(file string, absolute bool) ([]linkRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.rowsOf(file, splitLines(string(content)), absolute), nil
+	return c.rowsOf(file, markdown.SplitLines(string(content)), absolute), nil
 }
 
 // rowsOf is rows for a file whose lines the caller already has, for example from the issue index.
 func (c *linkChecker) rowsOf(file string, lines []string, absolute bool) []linkRow {
 	fileRelative := relative(c.root, file)
-	c.headingsOf[file] = headingsIn(lines)
+	c.headingsOf[file] = markdown.Headings(lines)
 
 	rows := []linkRow{}
 	for _, found := range wikilinks(lines) {
@@ -329,7 +330,7 @@ func findDocument(candidates *candidateSet, document string) (string, error) {
 // wikilinks skips fenced code blocks and inline code, because Obsidian ignores links there.
 func wikilinks(lines []string) []foundLink {
 	var found []foundLink
-	for _, index := range outsideCodeFences(lines) {
+	for _, index := range markdown.OutsideCodeFences(lines) {
 		text := inlineCodePattern.ReplaceAllString(lines[index], "")
 		inTable := strings.HasPrefix(strings.TrimSpace(text), "|")
 		for _, match := range wikilinkPattern.FindAllStringSubmatch(text, -1) {
@@ -344,128 +345,7 @@ func headings(file string) []string {
 	if err != nil {
 		return nil
 	}
-	return headingsIn(splitLines(string(content)))
-}
-
-func headingsIn(lines []string) []string {
-	var result []string
-	for _, index := range outsideCodeFences(lines) {
-		if match := headingPattern.FindStringSubmatch(lines[index]); match != nil {
-			result = append(result, match[1])
-		}
-	}
-	return result
-}
-
-// sectionBounds finds the line range of the section named heading (matched case-insensitively, the
-// same way a wikilink's #heading is matched): start is the heading line's index, end is the index of
-// the next heading at the same or a shallower level, or len(lines). ok is false when no heading matches.
-func sectionBounds(lines []string, heading string) (start, end int, ok bool) {
-	end = len(lines)
-	var level int
-	for _, index := range outsideCodeFences(lines) {
-		match := headingPattern.FindStringSubmatch(lines[index])
-		if match == nil {
-			continue
-		}
-		if !ok {
-			if strings.EqualFold(match[1], heading) {
-				start, level, ok = index, headingLevel(lines[index]), true
-			}
-			continue
-		}
-		if headingLevel(lines[index]) <= level {
-			return start, index, true
-		}
-	}
-	return start, end, ok
-}
-
-// sectionIn returns the lines of the section named heading, from just after the heading line to just
-// before the next heading at the same or a shallower level, or the end of lines. ok is false when no
-// heading matches.
-func sectionIn(lines []string, heading string) (section []string, ok bool) {
-	start, end, ok := sectionBounds(lines, heading)
-	if !ok {
-		return nil, false
-	}
-	return lines[start+1 : end], true
-}
-
-// replaceSection returns lines with the section named heading replaced by replacement, keeping the
-// heading line itself and the blank line before and after the section. ok is false when no heading
-// matches, in which case lines is returned unchanged.
-func replaceSection(lines []string, heading string, replacement []string) (result []string, ok bool) {
-	start, end, ok := sectionBounds(lines, heading)
-	if !ok {
-		return lines, false
-	}
-	result = append(result, lines[:start+1]...)
-	result = append(result, "")
-	result = append(result, replacement...)
-	result = append(result, "")
-	result = append(result, lines[end:]...)
-	return result, true
-}
-
-// headingLevel counts the leading '#' characters of a heading line, for example 2 for "## Summary".
-func headingLevel(line string) int {
-	return len(line) - len(strings.TrimLeft(line, "#"))
-}
-
-func outsideCodeFences(lines []string) []int {
-	var result []int
-	var f fence
-	for i, line := range lines {
-		if !f.inCode(line) {
-			result = append(result, i)
-		}
-	}
-	return result
-}
-
-// fence follows the fenced code blocks of Markdown as CommonMark does. A block opens with a line of
-// three or more backticks or tildes. It closes only with a line of the same character, at least as
-// long, and nothing else, so that a block can hold a shorter fence, for example in a check script.
-type fence struct {
-	char   byte
-	length int
-}
-
-// inCode reads the next line, and reports whether the line is a fence line or is inside a block.
-func (f *fence) inCode(line string) bool {
-	trimmed := strings.TrimSpace(line)
-	char, n := fenceRun(trimmed)
-	if f.length == 0 {
-		// The info string of a backtick fence cannot hold a backtick; such a line is inline code.
-		if n < 3 || char == '`' && strings.Contains(trimmed[n:], "`") {
-			return false
-		}
-		f.char, f.length = char, n
-		return true
-	}
-	if char == f.char && n >= f.length && strings.TrimSpace(trimmed[n:]) == "" {
-		f.length = 0
-	}
-	return true
-}
-
-// open reports whether a block that a fence line opened is not closed yet.
-func (f *fence) open() bool {
-	return f.length > 0
-}
-
-// fenceRun returns the character and the length of the run of backticks or tildes at the start of
-// text, or 0 when text does not start with one.
-func fenceRun(text string) (byte, int) {
-	if text == "" || text[0] != '`' && text[0] != '~' {
-		return 0, 0
-	}
-	n := 1
-	for n < len(text) && text[n] == text[0] {
-		n++
-	}
-	return text[0], n
+	return markdown.Headings(markdown.SplitLines(string(content)))
 }
 
 func paths(matches []candidate, absolute bool) []string {

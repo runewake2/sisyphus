@@ -12,7 +12,7 @@ func TestStartRefusesAnIssueThatAnotherOwnerHas(t *testing.T) {
 	equal(t, 1, res.exit)
 	contains(t, res.error, "Issue 'fix-login-bug' is in progress, owned by a1")
 	contains(t, res.error, "--take")
-	equal(t, "a1", r.frontmatter("issues/in-progress/fix-login-bug.md").get("owner"))
+	equal(t, "a1", r.frontmatter("issues/in-progress/fix-login-bug.md").Get("owner"))
 }
 
 func TestStartWithNoOwnerRefusesAnIssueThatAnOwnerHas(t *testing.T) {
@@ -55,7 +55,7 @@ func TestStartWithTakeReplacesTheOwnerAndWarns(t *testing.T) {
 	res := r.mustRun("start", "fix-login-bug", "--owner", "a2", "--take")
 
 	contains(t, res.error, "Issue 'fix-login-bug' was owned by a1. Its owner is now a2.")
-	equal(t, "a2", r.frontmatter("issues/in-progress/fix-login-bug.md").get("owner"))
+	equal(t, "a2", r.frontmatter("issues/in-progress/fix-login-bug.md").Get("owner"))
 }
 
 func TestTakeNeedsANewOwner(t *testing.T) {
@@ -81,7 +81,7 @@ func TestUpdateRefusesToChangeTheOwnerOfAnIssueInProgress(t *testing.T) {
 	contains(t, in.error, "owned by a1")
 	equal(t, 1, fields.exit)
 	equal(t, 0, r.run("update", "fix-login-bug", "--owner", "a3", "--take").exit)
-	equal(t, "a3", r.frontmatter("issues/in-progress/fix-login-bug.md").get("owner"))
+	equal(t, "a3", r.frontmatter("issues/in-progress/fix-login-bug.md").Get("owner"))
 }
 
 func TestUpdateOfOtherFieldsDoesNotNeedTheOwner(t *testing.T) {
@@ -99,7 +99,7 @@ func TestAnIssueInProgressWithNoOwnerCanGetOne(t *testing.T) {
 	r.mustRun("start", "fix-login-bug")
 
 	equal(t, 0, r.run("start", "fix-login-bug", "--owner", "a2").exit)
-	equal(t, "a2", r.frontmatter("issues/in-progress/fix-login-bug.md").get("owner"))
+	equal(t, "a2", r.frontmatter("issues/in-progress/fix-login-bug.md").Get("owner"))
 }
 
 func TestAnotherOwnerCanStillCloseOrStopAnIssue(t *testing.T) {

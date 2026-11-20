@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/runewake2/sisyphus/internal/issuefile"
+	"github.com/runewake2/sisyphus/internal/markdown"
 	"github.com/spf13/cobra"
 )
 
@@ -128,11 +130,11 @@ func planRename(root, reference, newName string, warnings io.Writer) (renamePlan
 func rewriteLinks(content string, replace func(target string, inFrontmatter bool) (string, bool)) (string, []linkChange) {
 	lines := strings.SplitAfter(content, "\n")
 	var changes []linkChange
-	var f fence
+	var f markdown.Fence
 	inFrontmatter := false
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
-		if i == 0 && strings.TrimPrefix(trimmed, utf8BOM) == "---" {
+		if i == 0 && strings.TrimPrefix(trimmed, markdown.UTF8BOM) == "---" {
 			inFrontmatter = true
 			continue
 		}
@@ -140,7 +142,7 @@ func rewriteLinks(content string, replace func(target string, inFrontmatter bool
 			inFrontmatter = false
 			continue
 		}
-		if f.inCode(line) {
+		if f.InCode(line) {
 			continue
 		}
 		code := inlineCodePattern.FindAllStringIndex(line, -1)
@@ -193,7 +195,7 @@ func renameIssue(root, reference, newName string, warnings io.Writer) (string, e
 func applyRename(root string, plan renamePlan) error {
 	// The renamed issue first, so that its links are right when it moves.
 	if content, ok := plan.contents[plan.issue.path]; ok {
-		if err := writeFileAtomically(plan.issue.path, []byte(content)); err != nil {
+		if err := issuefile.WriteFileAtomically(plan.issue.path, []byte(content)); err != nil {
 			return err
 		}
 	}
@@ -206,7 +208,7 @@ func applyRename(root string, plan renamePlan) error {
 		if file == plan.issue.path {
 			continue
 		}
-		if err := writeFileAtomically(file, []byte(content)); err != nil {
+		if err := issuefile.WriteFileAtomically(file, []byte(content)); err != nil {
 			failed = append(failed, fmt.Sprintf("%s (%v)", relative(root, file), err))
 		}
 	}

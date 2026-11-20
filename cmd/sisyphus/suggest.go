@@ -30,7 +30,7 @@ func suggestIssues(x *issueIndex, name string) string {
 	for _, issue := range issues {
 		title := ""
 		if doc, err := x.header(issue); err == nil {
-			title = doc.get("title")
+			title = doc.Get("title")
 		}
 		have := meaningfulWords(issue.name + " " + title)
 		score := 0.0

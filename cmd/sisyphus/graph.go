@@ -71,11 +71,11 @@ func buildGraph(x *issueIndex, name string, full bool, shown []string) issueGrap
 	var edges []graphEdge
 	for _, m := range matchingIssues(x, listOptions{states: states}) {
 		issue := m.name
-		all[issue] = graphNode{Name: issue, Title: m.doc.get("title"), State: m.doc.get("state"), Resolution: m.doc.get("resolution")}
-		if parent := x.canonical(m.doc.get("parent")); parent != "" {
+		all[issue] = graphNode{Name: issue, Title: m.doc.Get("title"), State: m.doc.Get("state"), Resolution: m.doc.Get("resolution")}
+		if parent := x.canonical(m.doc.Get("parent")); parent != "" {
 			edges = append(edges, graphEdge{From: parent, To: issue, Kind: parentEdge})
 		}
-		for _, dependency := range parseDependsOn(m.doc.get("depends-on")) {
+		for _, dependency := range parseDependsOn(m.doc.Get("depends-on")) {
 			edges = append(edges, graphEdge{From: x.canonical(dependency), To: issue, Kind: dependsOnEdge})
 		}
 	}

@@ -5,6 +5,8 @@ import (
 	"io"
 	"slices"
 	"strings"
+
+	"github.com/runewake2/sisyphus/internal/issuefile"
 )
 
 // listRow is one issue in "sisyphus list".
@@ -80,14 +82,14 @@ func nonEmpty(m map[string]string) map[string]string {
 }
 
 // isBlocked reports whether doc depends on any issue that is not closed.
-func isBlocked(x *issueIndex, doc *document) bool {
+func isBlocked(x *issueIndex, doc *issuefile.Document) bool {
 	return len(openDependencies(x, doc)) > 0
 }
 
 // openDependencies returns the full names of the depends-on issues of doc that are not closed.
-func openDependencies(x *issueIndex, doc *document) []string {
+func openDependencies(x *issueIndex, doc *issuefile.Document) []string {
 	var open []string
-	for _, dep := range parseDependsOn(doc.get("depends-on")) {
+	for _, dep := range parseDependsOn(doc.Get("depends-on")) {
 		match, found, err := x.match(dep)
 		if err == nil && found && match.state != "closed" {
 			open = append(open, match.name)
@@ -106,7 +108,7 @@ func parentsWithOpenSubIssues(x *issueIndex) map[string]bool {
 			continue
 		}
 		if doc, err := x.header(issue); err == nil {
-			if parent := x.canonical(doc.get("parent")); parent != "" {
+			if parent := x.canonical(doc.Get("parent")); parent != "" {
 				parents[parent] = true
 			}
 		}
@@ -117,7 +119,7 @@ func parentsWithOpenSubIssues(x *issueIndex) map[string]bool {
 // matchedIssue is one issue that matched a set of frontmatter filters, before formatting as a row.
 type matchedIssue struct {
 	name string
-	doc  *document
+	doc  *issuefile.Document
 }
 
 // matchingIssues returns every issue matching o's frontmatter filters, unsorted. With no state
@@ -156,19 +158,19 @@ func matchingIssues(x *issueIndex, o listOptions) []matchedIssue {
 		if err != nil {
 			continue
 		}
-		if len(o.priorities) > 0 && !slices.Contains(o.priorities, doc.get("priority")) {
+		if len(o.priorities) > 0 && !slices.Contains(o.priorities, doc.Get("priority")) {
 			continue
 		}
-		if len(o.tags) > 0 && !anyOf(parseList(doc.get("tags")), o.tags) {
+		if len(o.tags) > 0 && !anyOf(issuefile.ParseList(doc.Get("tags")), o.tags) {
 			continue
 		}
-		if o.owner != "" && doc.get("owner") != o.owner {
+		if o.owner != "" && doc.Get("owner") != o.owner {
 			continue
 		}
-		if len(o.metadata) > 0 && !matchesMetadata(parseMetadata(doc.get("metadata")), o.metadata) {
+		if len(o.metadata) > 0 && !matchesMetadata(issuefile.ParseMetadata(doc.Get("metadata")), o.metadata) {
 			continue
 		}
-		if parentFilter != "" && x.canonical(doc.get("parent")) != parentFilter {
+		if parentFilter != "" && x.canonical(doc.Get("parent")) != parentFilter {
 			continue
 		}
 		if o.blockedOnly && !isBlocked(x, doc) {
@@ -209,13 +211,13 @@ func listIssues(root string, o listOptions) ([]listRow, error) {
 	for _, m := range matches {
 		rows = append(rows, listRow{
 			Name:     m.name,
-			Title:    m.doc.get("title"),
-			State:    m.doc.get("state"),
-			Priority: m.doc.get("priority"),
-			Owner:    m.doc.get("owner"),
-			Bookmark: m.doc.get("bookmark"),
-			Tags:     parseList(m.doc.get("tags")),
-			Metadata: nonEmpty(parseMetadata(m.doc.get("metadata"))),
+			Title:    m.doc.Get("title"),
+			State:    m.doc.Get("state"),
+			Priority: m.doc.Get("priority"),
+			Owner:    m.doc.Get("owner"),
+			Bookmark: m.doc.Get("bookmark"),
+			Tags:     issuefile.ParseList(m.doc.Get("tags")),
+			Metadata: nonEmpty(issuefile.ParseMetadata(m.doc.Get("metadata"))),
 		})
 	}
 	slices.SortFunc(rows, func(a, b listRow) int {

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/runewake2/sisyphus/internal/markdown"
 )
 
 // newIssueWithCriteria creates the issue fix-login-bug with criteria as its Acceptance criteria
@@ -19,7 +21,7 @@ func newIssueWithCriteria(r *testRepo, criteria string) string {
 }
 
 func TestParseCriteriaReadsItemsAndChecks(t *testing.T) {
-	body := splitLines("# Fix\n\n## Acceptance criteria\n\n" +
+	body := markdown.SplitLines("# Fix\n\n## Acceptance criteria\n\n" +
 		"- [ ] The tests pass.\n" +
 		"  check: `go test ./...`\n" +
 		"- [x] A user can log in once.\n" +
@@ -44,7 +46,7 @@ func TestParseCriteriaReadsItemsAndChecks(t *testing.T) {
 }
 
 func TestParseCriteriaReportsInvalidCheckLines(t *testing.T) {
-	body := splitLines("## Acceptance criteria\n\n" +
+	body := markdown.SplitLines("## Acceptance criteria\n\n" +
 		"check: `true`\n" +
 		"- [ ] One.\n" +
 		"check: `true`\n" +
@@ -244,7 +246,7 @@ func TestLintReportsAnInvalidCheckLine(t *testing.T) {
 	r := newTestRepo(t)
 	path := newIssueWithCriteria(r, "- [ ] It passes.\ncheck: `true`\n")
 	line := 0
-	for i, text := range splitLines(r.read(path)) {
+	for i, text := range markdown.SplitLines(r.read(path)) {
 		if text == "check: `true`" {
 			line = i + 1
 		}
@@ -270,7 +272,7 @@ func newIssueWithScripts(r *testRepo, criteria, scripts string) string {
 }
 
 func TestParseScriptsReadsEachScript(t *testing.T) {
-	body := splitLines("## Acceptance criteria\n\n- [ ] It holds.\n  check: [[#claims-survive-restart]]\n\n" +
+	body := markdown.SplitLines("## Acceptance criteria\n\n- [ ] It holds.\n  check: [[#claims-survive-restart]]\n\n" +
 		"## Checks\n\nThe scripts run in the workspace.\n\n### claims-survive-restart\n\n" +
 		"````sh\nset -e\n```\nnot a fence end\n```\necho done\n````\n\n### second\n\n~~~python\nprint(1)\n~~~\n")
 
@@ -285,7 +287,7 @@ func TestParseScriptsReadsEachScript(t *testing.T) {
 }
 
 func TestParseScriptsReportsInvalidScripts(t *testing.T) {
-	body := splitLines("## Acceptance criteria\n\n- [ ] One.\n  check: [[#missing]]\n\n## Checks\n\n" +
+	body := markdown.SplitLines("## Acceptance criteria\n\n- [ ] One.\n  check: [[#missing]]\n\n## Checks\n\n" +
 		"```sh\ntrue\n```\n" +
 		"### Not Kebab\n\n```sh\ntrue\n```\n" +
 		"### empty\n\ntext only\n" +
@@ -311,17 +313,6 @@ func TestParseScriptsReportsInvalidScripts(t *testing.T) {
 		`the code block has no closing fence`,
 	}
 	equalSlices(t, want, got)
-}
-
-func TestOutsideCodeFencesFollowsCommonMark(t *testing.T) {
-	lines := splitLines("a\n````md\n```\nb\n```\n````\nc\n~~~\n```\n~~~~\nd\n``` x ` y\ne\n")
-
-	var outside []string
-	for _, i := range outsideCodeFences(lines) {
-		outside = append(outside, lines[i])
-	}
-
-	equalSlices(t, []string{"a", "c", "d", "``` x ` y", "e"}, outside)
 }
 
 func TestRunChecksRunsAScriptWithItsInterpreter(t *testing.T) {
@@ -435,7 +426,7 @@ func TestCheckedLineRecordsEachResult(t *testing.T) {
 }
 
 func TestParseCriteriaReadsStatusesAndResults(t *testing.T) {
-	criteria, problems := parseCriteria(splitLines("## Acceptance criteria\n\n" +
+	criteria, problems := parseCriteria(markdown.SplitLines("## Acceptance criteria\n\n" +
 		"- [/] It builds. [failed:: 2026-11-02] [last-run:: 2026-11-20] 📅 2026-12-01\n" +
 		"- [-] It was dropped. ❌ 2026-11-03\n" +
 		"- [x] It passes. [last-run:: 2026-11-20] ✅ 2026-11-01\n"))

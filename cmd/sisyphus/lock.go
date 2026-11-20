@@ -139,29 +139,3 @@ func lockIssues(root string) (func(), error) {
 		time.Sleep(lockRetry)
 	}
 }
-
-// writeFileAtomically writes data to a temporary file in the directory of path, then renames it to
-// path, so that a command that reads path at the same time sees the old file or the new file, never a
-// part of one.
-func writeFileAtomically(path string, data []byte) error {
-	temp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(temp.Name()) // nothing to remove after the rename
-	if _, err := temp.Write(data); err != nil {
-		temp.Close()
-		return err
-	}
-	if err := temp.Close(); err != nil {
-		return err
-	}
-	mode := os.FileMode(0o644)
-	if info, err := os.Stat(path); err == nil {
-		mode = info.Mode().Perm()
-	}
-	if err := os.Chmod(temp.Name(), mode); err != nil {
-		return err
-	}
-	return os.Rename(temp.Name(), path)
-}

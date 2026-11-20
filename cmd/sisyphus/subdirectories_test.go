@@ -13,7 +13,7 @@ func TestNewCreatesAnIssueInASubdirectory(t *testing.T) {
 	res := r.mustRun("new", "web/auth/fix-login-bug", "--tags", "bug")
 
 	equal(t, "issues/open/web/auth/fix-login-bug.md\n", res.output)
-	equal(t, "Fix login bug", r.frontmatter("issues/open/web/auth/fix-login-bug.md").get("title"))
+	equal(t, "Fix login bug", r.frontmatter("issues/open/web/auth/fix-login-bug.md").Get("title"))
 }
 
 func TestNewRejectsAnInvalidDirectory(t *testing.T) {
@@ -109,9 +109,9 @@ func TestLinksBetweenIssuesStoreTheFullName(t *testing.T) {
 	r.mustRun("new", "web/split-login-form", "--parent", "login-epic", "--depends-on", "fix-login-bug", "--deferred-from", "fix-login-bug")
 
 	doc := r.frontmatter("issues/open/web/split-login-form.md")
-	equal(t, "[[web/auth/login-epic]]", doc.get("parent"))
-	equal(t, `["[[web/auth/fix-login-bug]]"]`, doc.get("depends-on"))
-	equal(t, "[[web/auth/fix-login-bug]]", doc.get("deferred-from"))
+	equal(t, "[[web/auth/login-epic]]", doc.Get("parent"))
+	equal(t, `["[[web/auth/fix-login-bug]]"]`, doc.Get("depends-on"))
+	equal(t, "[[web/auth/fix-login-bug]]", doc.Get("deferred-from"))
 }
 
 func TestDeferredFromKeepsABookmarkThatIsNotAnIssue(t *testing.T) {
@@ -119,7 +119,7 @@ func TestDeferredFromKeepsABookmarkThatIsNotAnIssue(t *testing.T) {
 
 	r.mustRun("new", "add-dark-mode", "--deferred-from", "ai/work")
 
-	equal(t, "ai/work", r.frontmatter("issues/open/add-dark-mode.md").get("deferred-from"))
+	equal(t, "ai/work", r.frontmatter("issues/open/add-dark-mode.md").Get("deferred-from"))
 }
 
 func TestABareLinkInFrontmatterStillFindsAnIssueInASubdirectory(t *testing.T) {

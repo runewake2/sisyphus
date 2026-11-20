@@ -3,6 +3,8 @@ package main
 import (
 	"strings"
 	"testing"
+
+	"github.com/runewake2/sisyphus/internal/markdown"
 )
 
 func TestStartCloseAndAbandonChangeTheState(t *testing.T) {
@@ -12,18 +14,18 @@ func TestStartCloseAndAbandonChangeTheState(t *testing.T) {
 
 	r.mustRun("start", "fix-login-bug", "--owner", "alice", "--bookmark", "ai/login")
 	doc := r.frontmatter("issues/in-progress/fix-login-bug.md")
-	equal(t, "alice", doc.get("owner"))
-	equal(t, "ai/login", doc.get("bookmark"))
+	equal(t, "alice", doc.Get("owner"))
+	equal(t, "ai/login", doc.Get("bookmark"))
 
 	res := r.mustRun("close", "fix-login-bug", "-m", "Fixed in 0.0.9.")
 	equal(t, "", res.error)
 	closed := r.frontmatter("issues/closed/fix-login-bug.md")
-	equal(t, "completed", closed.get("resolution"))
-	section, _ := sectionIn(closed.body, "Resolution")
+	equal(t, "completed", closed.Get("resolution"))
+	section, _ := markdown.Section(closed.Body, "Resolution")
 	equal(t, "Fixed in 0.0.9.", strings.TrimSpace(strings.Join(section, "\n")))
 
 	r.mustRun("abandon", "old-idea-test", "-m", "Replaced by [[fix-login-bug]].")
-	equal(t, "abandoned", r.frontmatter("issues/closed/old-idea-test.md").get("resolution"))
+	equal(t, "abandoned", r.frontmatter("issues/closed/old-idea-test.md").Get("resolution"))
 }
 
 func TestCloseWithoutAMessageWarnsAboutTheResolution(t *testing.T) {
@@ -52,5 +54,5 @@ func TestAMistakenCloseCanBeReopenedAndClosedAgain(t *testing.T) {
 	r.mustRun("update", "fix-login-bug", "open", "--reopen")
 	r.mustRun("abandon", "fix-login-bug", "-m", "Not needed.")
 
-	equal(t, "abandoned", r.frontmatter("issues/closed/fix-login-bug.md").get("resolution"))
+	equal(t, "abandoned", r.frontmatter("issues/closed/fix-login-bug.md").Get("resolution"))
 }

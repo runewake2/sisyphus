@@ -10,7 +10,7 @@ func TestStartTakesTheOwnerFromTheEnvironment(t *testing.T) {
 	res := r.mustRun("start", "fix-login-bug")
 
 	equal(t, "", res.error)
-	equal(t, "agent-7", r.frontmatter("issues/in-progress/fix-login-bug.md").get("owner"))
+	equal(t, "agent-7", r.frontmatter("issues/in-progress/fix-login-bug.md").Get("owner"))
 }
 
 func TestOwnerFlagWinsOverTheEnvironment(t *testing.T) {
@@ -20,7 +20,7 @@ func TestOwnerFlagWinsOverTheEnvironment(t *testing.T) {
 
 	r.mustRun("update", "fix-login-bug", "in-progress", "--owner", "alice")
 
-	equal(t, "alice", r.frontmatter("issues/in-progress/fix-login-bug.md").get("owner"))
+	equal(t, "alice", r.frontmatter("issues/in-progress/fix-login-bug.md").Get("owner"))
 }
 
 func TestNewInProgressTakesTheOwnerFromTheEnvironment(t *testing.T) {
@@ -29,7 +29,7 @@ func TestNewInProgressTakesTheOwnerFromTheEnvironment(t *testing.T) {
 
 	r.mustRun("new", "fix-login-bug", "--state", "in-progress")
 
-	equal(t, "agent-7", r.frontmatter("issues/in-progress/fix-login-bug.md").get("owner"))
+	equal(t, "agent-7", r.frontmatter("issues/in-progress/fix-login-bug.md").Get("owner"))
 }
 
 func TestTheEnvironmentDoesNotChangeTheOwnerOfAnIssueInProgress(t *testing.T) {
@@ -40,7 +40,7 @@ func TestTheEnvironmentDoesNotChangeTheOwnerOfAnIssueInProgress(t *testing.T) {
 
 	r.mustRun("update", "fix-login-bug", "--priority", "high")
 
-	equal(t, "alice", r.frontmatter("issues/in-progress/fix-login-bug.md").get("owner"))
+	equal(t, "alice", r.frontmatter("issues/in-progress/fix-login-bug.md").Get("owner"))
 }
 
 func TestTheEnvironmentDoesNotGiveAnOpenIssueAnOwner(t *testing.T) {
@@ -50,7 +50,7 @@ func TestTheEnvironmentDoesNotGiveAnOpenIssueAnOwner(t *testing.T) {
 	r.mustRun("new", "fix-login-bug")
 	r.mustRun("update", "fix-login-bug", "--priority", "high")
 
-	equal(t, "", r.frontmatter("issues/open/fix-login-bug.md").get("owner"))
+	equal(t, "", r.frontmatter("issues/open/fix-login-bug.md").Get("owner"))
 }
 
 func TestStartWithNoOwnerWarns(t *testing.T) {

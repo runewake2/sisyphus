@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/runewake2/sisyphus/internal/issuefile"
+	"github.com/runewake2/sisyphus/internal/markdown"
 )
 
 // searchRow is one matching issue in "sisyphus search".
@@ -68,7 +71,7 @@ func searchIssues(root string, o searchOptions) ([]searchRow, error) {
 	for _, m := range matchingIssues(x, o.filters) {
 		var haystack, content string
 		if o.section != "" {
-			section, ok := sectionIn(m.doc.body, o.section)
+			section, ok := markdown.Section(m.doc.Body, o.section)
 			if !ok {
 				continue
 			}
@@ -77,28 +80,28 @@ func searchIssues(root string, o searchOptions) ([]searchRow, error) {
 			haystack = content
 		} else {
 			// Template text tells an author what to write; it is not a part of the issue.
-			content = strings.TrimSpace(strings.Join(withoutTemplateSections(m.doc.body), "\n"))
-			haystack = m.doc.get("title") + "\n" + content
+			content = strings.TrimSpace(strings.Join(withoutTemplateSections(m.doc.Body), "\n"))
+			haystack = m.doc.Get("title") + "\n" + content
 		}
 		if !containsAll(strings.ToLower(haystack), terms) {
 			continue
 		}
 		row := searchRow{
 			Name:     m.name,
-			Title:    m.doc.get("title"),
-			State:    m.doc.get("state"),
-			Priority: m.doc.get("priority"),
-			Owner:    m.doc.get("owner"),
-			Bookmark: m.doc.get("bookmark"),
-			Tags:     parseList(m.doc.get("tags")),
-			Metadata: nonEmpty(parseMetadata(m.doc.get("metadata"))),
+			Title:    m.doc.Get("title"),
+			State:    m.doc.Get("state"),
+			Priority: m.doc.Get("priority"),
+			Owner:    m.doc.Get("owner"),
+			Bookmark: m.doc.Get("bookmark"),
+			Tags:     issuefile.ParseList(m.doc.Get("tags")),
+			Metadata: nonEmpty(issuefile.ParseMetadata(m.doc.Get("metadata"))),
 			Section:  o.section,
 		}
 		switch {
 		case o.section != "" || o.content:
 			row.Content = content
 		case len(terms) > 0:
-			matches := matchedLines(m.doc.get("title"), strings.Split(content, "\n"), terms)
+			matches := matchedLines(m.doc.Get("title"), strings.Split(content, "\n"), terms)
 			if len(matches) > maxMatches {
 				row.MoreMatches = len(matches) - maxMatches
 				matches = matches[:maxMatches]
@@ -125,11 +128,11 @@ func checkTemplateSection(root, heading string) error {
 	if err != nil {
 		return nil
 	}
-	if start, _, ok := sectionBounds(template.body, heading); ok && headingLevel(template.body[start]) >= 2 {
+	if start, _, ok := markdown.SectionBounds(template.Body, heading); ok && markdown.HeadingLevel(template.Body[start]) >= 2 {
 		return nil
 	}
 	return fmt.Errorf("No issue and no section of issues/TEMPLATE.md is named '%s'. The sections are: %s.",
-		heading, strings.Join(sectionNames(template.body), ", "))
+		heading, strings.Join(sectionNames(template.Body), ", "))
 }
 
 // queryTerms splits a query into lowercase terms: each word, and each part in double quotes as one
@@ -168,20 +171,20 @@ func matchedLines(title string, body []string, terms []string) []lineMatch {
 			matches = append(matches, lineMatch{Section: "title", Text: title})
 		}
 		section, topSection := "", ""
-		var f fence
+		var f markdown.Fence
 		for _, line := range body {
 			trimmed := strings.TrimSpace(line)
-			inFence := f.inCode(line)
+			inFence := f.InCode(line)
 			// A check script is code for run-checks, not text that a search looks for.
 			if inFence && strings.EqualFold(topSection, scriptsSection) {
 				continue
 			}
-			if heading := headingPattern.FindStringSubmatch(line); heading != nil && !inFence {
+			if heading := markdown.HeadingPattern.FindStringSubmatch(line); heading != nil && !inFence {
 				section = heading[1]
-				if headingLevel(line) <= 2 {
+				if markdown.HeadingLevel(line) <= 2 {
 					topSection = heading[1]
 				}
-				if headingLevel(line) == 1 {
+				if markdown.HeadingLevel(line) == 1 {
 					continue // the title again
 				}
 			}

@@ -15,7 +15,7 @@ func TestRenameMovesTheIssueToADirectory(t *testing.T) {
 
 	equal(t, "issues/open/web/auth/fix-login-bug.md\n", res.output)
 	isTrue(t, !r.exists("issues/open/fix-login-bug.md"), "the old file is gone")
-	equal(t, "Fix the login bug", r.frontmatter("issues/open/web/auth/fix-login-bug.md").get("title"))
+	equal(t, "Fix the login bug", r.frontmatter("issues/open/web/auth/fix-login-bug.md").Get("title"))
 }
 
 func TestRenameKeepsTheState(t *testing.T) {

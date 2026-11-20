@@ -129,8 +129,8 @@ func TestCommandsFindAnIssueWithoutRegardToCase(t *testing.T) {
 	r.mustRun("update", "First-Issue-Test", "--priority", "high")
 	r.mustRun("depends-on", "fix-login-bug", "[[FIRST-ISSUE-TEST]]")
 
-	equal(t, "high", r.frontmatter("issues/open/first-issue-test.md").get("priority"))
-	equalSlices(t, []string{"first-issue-test"}, parseDependsOn(r.frontmatter("issues/open/web/fix-login-bug.md").get("depends-on")))
+	equal(t, "high", r.frontmatter("issues/open/first-issue-test.md").Get("priority"))
+	equalSlices(t, []string{"first-issue-test"}, parseDependsOn(r.frontmatter("issues/open/web/fix-login-bug.md").Get("depends-on")))
 }
 
 func TestShowHidesEmptyFieldsAndTemplateSections(t *testing.T) {

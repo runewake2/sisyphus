@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/runewake2/sisyphus"
+	"github.com/runewake2/sisyphus/internal/issuefile"
 )
 
 func TestLinkTargetFindsTheTargetOfALink(t *testing.T) {
@@ -43,74 +44,74 @@ func TestIssueNameFindsTheNameOfAnIssue(t *testing.T) {
 }
 
 func TestDocumentParsesFrontmatterAndBody(t *testing.T) {
-	doc, err := parseDocument("---\ntitle: \"A \\\"quoted\\\" title\"\nstate: open   # comment\nname: 'single'\n---\n\n# Body\n")
+	doc, err := issuefile.Parse("---\ntitle: \"A \\\"quoted\\\" title\"\nstate: open   # comment\nname: 'single'\n---\n\n# Body\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	equal(t, `A "quoted" title`, doc.get("title"))
-	equal(t, "open", doc.get("state"))
-	equal(t, "single", doc.get("name"))
-	equal(t, "", doc.get("missing"))
-	equalSlices(t, []string{"", "# Body"}, doc.body)
+	equal(t, `A "quoted" title`, doc.Get("title"))
+	equal(t, "open", doc.Get("state"))
+	equal(t, "single", doc.Get("name"))
+	equal(t, "", doc.Get("missing"))
+	equalSlices(t, []string{"", "# Body"}, doc.Body)
 }
 
 func TestDocumentParsesWindowsLineEndings(t *testing.T) {
-	doc, err := parseDocument("---\r\nstate: open\r\n---\r\n# Body\r\n")
+	doc, err := issuefile.Parse("---\r\nstate: open\r\n---\r\n# Body\r\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	equal(t, "open", doc.get("state"))
-	equalSlices(t, []string{"# Body"}, doc.body)
+	equal(t, "open", doc.Get("state"))
+	equalSlices(t, []string{"# Body"}, doc.Body)
 }
 
 func TestDocumentSetKeepsTheCommentColumn(t *testing.T) {
-	doc, _ := parseDocument("---\nstate: open            # open | closed\n---\n")
+	doc, _ := issuefile.Parse("---\nstate: open            # open | closed\n---\n")
 
-	doc.set("state", "in-progress")
+	doc.Set("state", "in-progress")
 
-	equalSlices(t, []string{"state: in-progress     # open | closed"}, doc.front)
+	equalSlices(t, []string{"state: in-progress     # open | closed"}, doc.Front)
 }
 
 func TestDocumentSetKeepsOneSpaceBeforeACommentWhenTheValueIsLong(t *testing.T) {
-	doc, _ := parseDocument("---\nbookmark: # comment\n---\n")
+	doc, _ := issuefile.Parse("---\nbookmark: # comment\n---\n")
 
-	doc.set("bookmark", "ai/a-long-workspace-name")
+	doc.Set("bookmark", "ai/a-long-workspace-name")
 
-	equalSlices(t, []string{"bookmark: ai/a-long-workspace-name # comment"}, doc.front)
+	equalSlices(t, []string{"bookmark: ai/a-long-workspace-name # comment"}, doc.Front)
 }
 
 func TestDocumentSetClearsAValue(t *testing.T) {
-	doc, _ := parseDocument("---\nclosed: 2026-10-06 # date\n---\n")
+	doc, _ := issuefile.Parse("---\nclosed: 2026-10-06 # date\n---\n")
 
-	doc.set("closed", "")
+	doc.Set("closed", "")
 
-	equalSlices(t, []string{"closed:            # date"}, doc.front)
+	equalSlices(t, []string{"closed:            # date"}, doc.Front)
 }
 
 func TestDocumentSetAddsAMissingKey(t *testing.T) {
-	doc, _ := parseDocument("---\nstate: open\n---\n")
+	doc, _ := issuefile.Parse("---\nstate: open\n---\n")
 
-	doc.set("bookmark", "ai/work")
+	doc.Set("bookmark", "ai/work")
 
-	equalSlices(t, []string{"state: open", "bookmark: ai/work"}, doc.front)
+	equalSlices(t, []string{"state: open", "bookmark: ai/work"}, doc.Front)
 }
 
 func TestDocumentSetAddsKeysWithoutChangingTheBody(t *testing.T) {
-	doc, _ := parseDocument("---\nstate: open\n---\nfirst body line\nsecond body line\n")
+	doc, _ := issuefile.Parse("---\nstate: open\n---\nfirst body line\nsecond body line\n")
 
-	doc.set("bookmark", "ai/work")
-	doc.set("parent", `"[[parent-issue]]"`)
+	doc.Set("bookmark", "ai/work")
+	doc.Set("parent", `"[[parent-issue]]"`)
 
-	equal(t, "---\nstate: open\nbookmark: ai/work\nparent: \"[[parent-issue]]\"\n---\nfirst body line\nsecond body line\n", doc.render())
+	equal(t, "---\nstate: open\nbookmark: ai/work\nparent: \"[[parent-issue]]\"\n---\nfirst body line\nsecond body line\n", doc.Render())
 }
 
 func TestDocumentRenderRoundTrips(t *testing.T) {
 	const content = "---\nstate: open # comment\n---\n\n# Body\n"
-	doc, _ := parseDocument(content)
+	doc, _ := issuefile.Parse(content)
 
-	equal(t, content, doc.render())
+	equal(t, content, doc.Render())
 }
 
 func TestDocumentRejectsBadFrontmatter(t *testing.T) {
@@ -120,7 +121,7 @@ func TestDocumentRejectsBadFrontmatter(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.message, func(t *testing.T) {
-			_, err := parseDocument(c.content)
+			_, err := issuefile.Parse(c.content)
 
 			if err == nil {
 				t.Fatal("want an error")

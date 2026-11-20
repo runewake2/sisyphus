@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/runewake2/sisyphus/internal/markdown"
 )
 
 const updateTarget = "update-target-issue"
@@ -26,10 +28,10 @@ func TestUpdateStartsAnIssue(t *testing.T) {
 	equal(t, "issues/in-progress/"+updateTarget+".md", strings.TrimSpace(res.output))
 	isTrue(t, !r.exists("issues/open/"+updateTarget+".md"), "the open file is gone")
 	doc := r.frontmatter("issues/in-progress/" + updateTarget + ".md")
-	equal(t, "in-progress", doc.get("state"))
-	equal(t, "ai/work", doc.get("bookmark"))
-	equal(t, "", doc.get("resolution"))
-	equal(t, "", doc.get("closed"))
+	equal(t, "in-progress", doc.Get("state"))
+	equal(t, "ai/work", doc.Get("bookmark"))
+	equal(t, "", doc.Get("resolution"))
+	equal(t, "", doc.Get("closed"))
 }
 
 func TestUpdateClosesAnIssueAsCompletedAndKeepsTheBookmark(t *testing.T) {
@@ -42,10 +44,10 @@ func TestUpdateClosesAnIssueAsCompletedAndKeepsTheBookmark(t *testing.T) {
 	equal(t, "issues/closed/"+updateTarget+".md", strings.TrimSpace(res.output))
 	isTrue(t, !r.exists("issues/in-progress/"+updateTarget+".md"), "the in-progress file is gone")
 	doc := r.frontmatter("issues/closed/" + updateTarget + ".md")
-	equal(t, "closed", doc.get("state"))
-	equal(t, "completed", doc.get("resolution"))
-	equal(t, today(), doc.get("closed"))
-	equal(t, "ai/work", doc.get("bookmark"))
+	equal(t, "closed", doc.Get("state"))
+	equal(t, "completed", doc.Get("resolution"))
+	equal(t, today(), doc.Get("closed"))
+	equal(t, "ai/work", doc.Get("bookmark"))
 }
 
 func TestUpdateClosesAnOpenIssueAsAbandoned(t *testing.T) {
@@ -55,7 +57,7 @@ func TestUpdateClosesAnOpenIssueAsAbandoned(t *testing.T) {
 	res := r.run("update", updateTarget, "closed", "--resolution", "abandoned")
 
 	equal(t, 0, res.exit)
-	equal(t, "abandoned", r.frontmatter("issues/closed/"+updateTarget+".md").get("resolution"))
+	equal(t, "abandoned", r.frontmatter("issues/closed/"+updateTarget+".md").Get("resolution"))
 }
 
 func TestUpdateStopsWorkAndClearsTheBookmark(t *testing.T) {
@@ -67,10 +69,10 @@ func TestUpdateStopsWorkAndClearsTheBookmark(t *testing.T) {
 	equal(t, 0, res.exit)
 	equal(t, "issues/open/"+updateTarget+".md", strings.TrimSpace(res.output))
 	doc := r.frontmatter("issues/open/" + updateTarget + ".md")
-	equal(t, "open", doc.get("state"))
-	equal(t, "", doc.get("bookmark"))
-	equal(t, "", doc.get("resolution"))
-	equal(t, "", doc.get("closed"))
+	equal(t, "open", doc.Get("state"))
+	equal(t, "", doc.Get("bookmark"))
+	equal(t, "", doc.Get("resolution"))
+	equal(t, "", doc.Get("closed"))
 }
 
 func TestUpdateKeepsAnExistingBookmarkWhenNoneIsGiven(t *testing.T) {
@@ -81,7 +83,7 @@ func TestUpdateKeepsAnExistingBookmarkWhenNoneIsGiven(t *testing.T) {
 
 	equal(t, 0, res.exit)
 	equal(t, "", res.error)
-	equal(t, "ai/work", r.frontmatter("issues/in-progress/"+updateTarget+".md").get("bookmark"))
+	equal(t, "ai/work", r.frontmatter("issues/in-progress/"+updateTarget+".md").Get("bookmark"))
 }
 
 func TestUpdateSetsOwnerApproverWorkspaceAndMetadata(t *testing.T) {
@@ -98,10 +100,10 @@ func TestUpdateSetsOwnerApproverWorkspaceAndMetadata(t *testing.T) {
 	equal(t, 0, res.exit)
 	equal(t, "", res.error)
 	doc := r.frontmatter("issues/in-progress/" + updateTarget + ".md")
-	equal(t, "alice", doc.get("owner"))
-	equal(t, "bob", doc.get("approver"))
-	equal(t, "[sisyphus-work]", doc.get("workspaces"))
-	equal(t, `{session-id: "session-123"}`, doc.get("metadata"))
+	equal(t, "alice", doc.Get("owner"))
+	equal(t, "bob", doc.Get("approver"))
+	equal(t, "[sisyphus-work]", doc.Get("workspaces"))
+	equal(t, `{session-id: "session-123"}`, doc.Get("metadata"))
 }
 
 func TestUpdateMergesMetadataAndKeepsItWhenClosed(t *testing.T) {
@@ -114,9 +116,9 @@ func TestUpdateMergesMetadataAndKeepsItWhenClosed(t *testing.T) {
 
 	equal(t, 0, res.exit)
 	doc := r.frontmatter("issues/closed/" + updateTarget + ".md")
-	equal(t, `{note: "half-done", session-id: "session-123"}`, doc.get("metadata"))
-	equal(t, "alice", doc.get("owner"))
-	equal(t, "ai/work", doc.get("bookmark"))
+	equal(t, `{note: "half-done", session-id: "session-123"}`, doc.Get("metadata"))
+	equal(t, "alice", doc.Get("owner"))
+	equal(t, "ai/work", doc.Get("bookmark"))
 }
 
 func TestUpdateAppendsToWorkspacesWithoutDuplicating(t *testing.T) {
@@ -127,7 +129,7 @@ func TestUpdateAppendsToWorkspacesWithoutDuplicating(t *testing.T) {
 	r.mustRun("update", updateTarget, "in-progress", "--workspace", "sisyphus-work")
 
 	doc := r.frontmatter("issues/in-progress/" + updateTarget + ".md")
-	equal(t, "[sisyphus-work, sisyphus-work-2]", doc.get("workspaces"))
+	equal(t, "[sisyphus-work, sisyphus-work-2]", doc.Get("workspaces"))
 }
 
 func TestUpdateClearsOwnerButKeepsWorkspacesApproverAndMetadataWhenReopened(t *testing.T) {
@@ -139,11 +141,11 @@ func TestUpdateClearsOwnerButKeepsWorkspacesApproverAndMetadataWhenReopened(t *t
 
 	equal(t, 0, res.exit)
 	doc := r.frontmatter("issues/open/" + updateTarget + ".md")
-	equal(t, "", doc.get("owner"))
-	equal(t, "", doc.get("bookmark"))
-	equal(t, "bob", doc.get("approver"))
-	equal(t, "[sisyphus-work]", doc.get("workspaces"))
-	equal(t, `{session-id: "session-123"}`, doc.get("metadata"))
+	equal(t, "", doc.Get("owner"))
+	equal(t, "", doc.Get("bookmark"))
+	equal(t, "bob", doc.Get("approver"))
+	equal(t, "[sisyphus-work]", doc.Get("workspaces"))
+	equal(t, `{session-id: "session-123"}`, doc.Get("metadata"))
 }
 
 func TestUpdateMovesTheIssueWithGitMvInAGitRepo(t *testing.T) {
@@ -210,9 +212,9 @@ func TestUpdateChangesPriorityEffortAndTags(t *testing.T) {
 	equal(t, 0, res.exit)
 	equal(t, "", res.error)
 	doc := r.frontmatter("issues/open/" + updateTarget + ".md")
-	equal(t, "critical", doc.get("priority"))
-	equal(t, "large", doc.get("effort"))
-	equal(t, "[plan, widget-scheduler, repo]", doc.get("tags"))
+	equal(t, "critical", doc.Get("priority"))
+	equal(t, "large", doc.Get("effort"))
+	equal(t, "[plan, widget-scheduler, repo]", doc.Get("tags"))
 }
 
 func TestUpdateKeepsPriorityEffortAndTagsWhenNotGiven(t *testing.T) {
@@ -223,9 +225,9 @@ func TestUpdateKeepsPriorityEffortAndTagsWhenNotGiven(t *testing.T) {
 
 	equal(t, 0, res.exit)
 	doc := r.frontmatter("issues/in-progress/" + updateTarget + ".md")
-	equal(t, "high", doc.get("priority"))
-	equal(t, "large", doc.get("effort"))
-	equal(t, "[plan]", doc.get("tags"))
+	equal(t, "high", doc.Get("priority"))
+	equal(t, "large", doc.Get("effort"))
+	equal(t, "[plan]", doc.Get("tags"))
 }
 
 func TestUpdateRejectsAnInvalidPriorityOrEffort(t *testing.T) {
@@ -281,7 +283,7 @@ func TestUpdateDefaultsToCompletedWhenClosingWithoutAResolution(t *testing.T) {
 
 	equal(t, 0, res.exit)
 	equal(t, "", res.error)
-	equal(t, "completed", r.frontmatter("issues/closed/"+updateTarget+".md").get("resolution"))
+	equal(t, "completed", r.frontmatter("issues/closed/"+updateTarget+".md").Get("resolution"))
 }
 
 func TestUpdateRejectsAResolutionWhenTheNewStateIsNotClosed(t *testing.T) {
@@ -341,7 +343,7 @@ func TestUpdateCorrectsAStateFieldThatDoesNotMatchTheDirectory(t *testing.T) {
 
 	equal(t, 0, res.exit)
 	contains(t, res.error, "its state field was 'closed'")
-	equal(t, "in-progress", r.frontmatter("issues/in-progress/"+updateTarget+".md").get("state"))
+	equal(t, "in-progress", r.frontmatter("issues/in-progress/"+updateTarget+".md").Get("state"))
 }
 
 func TestUpdateKeepsInlineCommentsAndTheBody(t *testing.T) {
@@ -352,9 +354,9 @@ func TestUpdateKeepsInlineCommentsAndTheBody(t *testing.T) {
 	r.mustRun("update", updateTarget, "in-progress", "--bookmark", "ai/work")
 
 	after := r.frontmatter("issues/in-progress/" + updateTarget + ".md")
-	isTrue(t, slices.ContainsFunc(after.front, func(l string) bool { return strings.HasPrefix(l, "state: in-progress ") && strings.Contains(l, " # ") }), "the state line keeps its comment")
-	equalSlices(t, before.body, after.body)
-	equal(t, len(before.front), len(after.front))
+	isTrue(t, slices.ContainsFunc(after.Front, func(l string) bool { return strings.HasPrefix(l, "state: in-progress ") && strings.Contains(l, " # ") }), "the state line keeps its comment")
+	equalSlices(t, before.Body, after.Body)
+	equal(t, len(before.Front), len(after.Front))
 }
 
 func TestUpdateRejectsATagWithASpace(t *testing.T) {
@@ -365,7 +367,7 @@ func TestUpdateRejectsATagWithASpace(t *testing.T) {
 
 	equal(t, 1, res.exit)
 	contains(t, res.error, "'needs-review'")
-	equal(t, "[bug]", r.frontmatter("issues/open/fix-login-bug.md").get("tags"))
+	equal(t, "[bug]", r.frontmatter("issues/open/fix-login-bug.md").Get("tags"))
 }
 
 func TestUpdateToOpenFailsForAnOwnerOrABookmark(t *testing.T) {
@@ -387,7 +389,7 @@ func TestUpdateToOpenStillAcceptsAnEmptyOwner(t *testing.T) {
 
 	r.mustRun("update", "fix-login-bug", "open", "--owner", "")
 
-	equal(t, "", r.frontmatter("issues/open/fix-login-bug.md").get("owner"))
+	equal(t, "", r.frontmatter("issues/open/fix-login-bug.md").Get("owner"))
 }
 
 func TestUpdateToInProgressWarnsAboutOpenDependencies(t *testing.T) {
@@ -421,9 +423,9 @@ func TestUpdateWithoutAStateChangesOnlyTheFields(t *testing.T) {
 	r.mustRun("update", "fix-login-bug", "--priority", "high")
 
 	doc := r.frontmatter("issues/in-progress/fix-login-bug.md")
-	equal(t, "in-progress", doc.get("state"))
-	equal(t, "high", doc.get("priority"))
-	equal(t, "alice", doc.get("owner"))
+	equal(t, "in-progress", doc.Get("state"))
+	equal(t, "high", doc.Get("priority"))
+	equal(t, "alice", doc.Get("owner"))
 }
 
 func TestUpdateWithoutAStateOrAFlagFails(t *testing.T) {
@@ -446,8 +448,8 @@ func TestUpdateKeepsTheResolutionAndClosedDateOfAClosedIssue(t *testing.T) {
 		res := r.mustRun(args...)
 
 		doc := r.frontmatter("issues/closed/fix-login-bug.md")
-		equal(t, "abandoned", doc.get("resolution"))
-		equal(t, "2020-01-02", doc.get("closed"))
+		equal(t, "abandoned", doc.Get("resolution"))
+		equal(t, "2020-01-02", doc.Get("closed"))
 		equal(t, "", res.error)
 	}
 }
@@ -459,7 +461,7 @@ func TestUpdateChangesTheTitleInTheFieldAndTheHeading(t *testing.T) {
 	r.mustRun("update", "fix-login-bug", "--title", `Fix the "login" loop`)
 
 	content := r.read("issues/open/fix-login-bug.md")
-	equal(t, `Fix the "login" loop`, r.frontmatter("issues/open/fix-login-bug.md").get("title"))
+	equal(t, `Fix the "login" loop`, r.frontmatter("issues/open/fix-login-bug.md").Get("title"))
 	contains(t, content, "\n# Fix the \"login\" loop\n")
 	isTrue(t, !strings.Contains(content, "# Fix login\n"), "the old heading is gone")
 }
@@ -471,7 +473,7 @@ func TestUpdateRejectsATitleWithALineBreak(t *testing.T) {
 	res := r.run("update", "fix-login-bug", "--title", "a\nb")
 
 	equal(t, 1, res.exit)
-	equal(t, "Fix login", r.frontmatter("issues/open/fix-login-bug.md").get("title"))
+	equal(t, "Fix login", r.frontmatter("issues/open/fix-login-bug.md").Get("title"))
 }
 
 func TestUpdateAddsAndRemovesSingleTags(t *testing.T) {
@@ -480,7 +482,7 @@ func TestUpdateAddsAndRemovesSingleTags(t *testing.T) {
 
 	r.mustRun("update", "fix-login-bug", "--add-tags", "bug,auth", "--remove-tags", "ui,not-there")
 
-	equal(t, "[auth, bug]", r.frontmatter("issues/open/fix-login-bug.md").get("tags"))
+	equal(t, "[auth, bug]", r.frontmatter("issues/open/fix-login-bug.md").Get("tags"))
 }
 
 func TestUpdateRefusesTagsTogetherWithAddTags(t *testing.T) {
@@ -490,7 +492,7 @@ func TestUpdateRefusesTagsTogetherWithAddTags(t *testing.T) {
 	res := r.run("update", "fix-login-bug", "--tags", "bug", "--add-tags", "ui")
 
 	equal(t, 1, res.exit)
-	equal(t, "[auth]", r.frontmatter("issues/open/fix-login-bug.md").get("tags"))
+	equal(t, "[auth]", r.frontmatter("issues/open/fix-login-bug.md").Get("tags"))
 }
 
 func TestUpdateRejectsAnAddedTagWithASpace(t *testing.T) {
@@ -525,10 +527,10 @@ func TestUpdateReopenMovesAClosedIssueBack(t *testing.T) {
 	r.mustRun("update", "fix-login-bug", "open", "--reopen")
 
 	doc := r.frontmatter("issues/open/fix-login-bug.md")
-	equal(t, "open", doc.get("state"))
-	equal(t, "", doc.get("resolution"))
-	equal(t, "", doc.get("closed"))
-	notes, _ := sectionIn(doc.body, "Notes")
+	equal(t, "open", doc.Get("state"))
+	equal(t, "", doc.Get("resolution"))
+	equal(t, "", doc.Get("closed"))
+	notes, _ := markdown.Section(doc.Body, "Notes")
 	contains(t, strings.Join(notes, "\n"), "reopened with sisyphus update --reopen, because the close (resolution: abandoned, closed: "+today()+") was a mistake")
 }
 

@@ -11,7 +11,7 @@ func TestParentNewIssuesHaveNoParentByDefault(t *testing.T) {
 	r := newTestRepo(t)
 	r.mustRun("new", "parent-issue-test")
 
-	equal(t, "", r.frontmatter("issues/open/parent-issue-test.md").get("parent"))
+	equal(t, "", r.frontmatter("issues/open/parent-issue-test.md").Get("parent"))
 }
 
 func TestParentNewWritesTheParentAsAQuotedWikilink(t *testing.T) {
@@ -25,8 +25,8 @@ func TestParentNewWritesTheParentAsAQuotedWikilink(t *testing.T) {
 			equal(t, 0, res.exit)
 			equal(t, "", res.error)
 			doc := r.frontmatter("issues/open/child-issue-test.md")
-			equal(t, "[[parent-issue-test]]", doc.get("parent"))
-			isTrue(t, slices.ContainsFunc(doc.front, func(l string) bool { return strings.HasPrefix(l, `parent: "[[parent-issue-test]]"`) }), "the parent is quoted")
+			equal(t, "[[parent-issue-test]]", doc.Get("parent"))
+			isTrue(t, slices.ContainsFunc(doc.Front, func(l string) bool { return strings.HasPrefix(l, `parent: "[[parent-issue-test]]"`) }), "the parent is quoted")
 		})
 	}
 }
@@ -61,13 +61,13 @@ func TestParentSetsAndClearsTheParent(t *testing.T) {
 	equal(t, 0, set.exit)
 	equal(t, "issues/in-progress/child-issue-test.md", strings.TrimSpace(set.output))
 	doc := r.frontmatter("issues/in-progress/child-issue-test.md")
-	equal(t, "[[parent-issue-test]]", doc.get("parent"))
-	isTrue(t, slices.ContainsFunc(doc.front, func(l string) bool { return strings.HasPrefix(l, "parent: ") && strings.Contains(l, " # ") }), "the parent line keeps its comment")
+	equal(t, "[[parent-issue-test]]", doc.Get("parent"))
+	isTrue(t, slices.ContainsFunc(doc.Front, func(l string) bool { return strings.HasPrefix(l, "parent: ") && strings.Contains(l, " # ") }), "the parent line keeps its comment")
 
 	clear := r.run("parent", "child-issue-test", "--clear")
 
 	equal(t, 0, clear.exit)
-	equal(t, "", r.frontmatter("issues/in-progress/child-issue-test.md").get("parent"))
+	equal(t, "", r.frontmatter("issues/in-progress/child-issue-test.md").Get("parent"))
 }
 
 func TestParentNeedsEitherAParentOrClear(t *testing.T) {
@@ -107,7 +107,7 @@ func TestParentRefusesAParentThatDoesNotExist(t *testing.T) {
 
 	equal(t, 1, res.exit)
 	contains(t, res.error, "does not exist")
-	equal(t, "", r.frontmatter("issues/open/child-issue-test.md").get("parent"))
+	equal(t, "", r.frontmatter("issues/open/child-issue-test.md").Get("parent"))
 }
 
 func TestParentReportsAMissingIssue(t *testing.T) {
@@ -129,7 +129,7 @@ func TestParentRefusesADirectCycle(t *testing.T) {
 
 	equal(t, 1, res.exit)
 	contains(t, res.error, "cannot be one of its sub-issues")
-	equal(t, "", r.frontmatter("issues/open/first-issue-test.md").get("parent"))
+	equal(t, "", r.frontmatter("issues/open/first-issue-test.md").Get("parent"))
 }
 
 func TestParentRefusesAnIndirectCycle(t *testing.T) {
