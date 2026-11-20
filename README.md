@@ -148,6 +148,12 @@ and shows how warnings and errors come back, with an example session and trouble
 [docs/agent-guide.md](docs/agent-guide.md) has instructions to paste into the `AGENTS.md` or `CLAUDE.md` of
 your repo, and tells how several agents work together without taking the same issue.
 
+## Dashboard
+
+`sisyphus-dash` serves a web dashboard for a tracker: a backlog, a graph of the work, groups, and
+statistics. It reads the issue files and never writes them. Build it with `make build` in
+[cmd/sisyphus-dash](cmd/sisyphus-dash/README.md).
+
 ## Contributing
 
 To work on sisyphus itself, read [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -164,6 +164,7 @@ changes.
 | `issue-files/` | The issue file: its format, its fields, and how sisyphus reads, writes, and moves it. |
 | `performance/` | Speed in repos with many issues. |
 | `integrations/` | Plugins, GitHub, and other trackers. |
+| `dash/` | `sisyphus-dash`, the web dashboard, and its front end. |
 | `ux/` | How easy the CLI and the documentation are to learn and use. |
 | `hephaestus/` | The hephaestus project, in its own subdirectories: `core/` (delegation, messages, tool agents, the runner), `merge-queue/`, `roles/`, and `checks/` (tasks of the tool role `repo-check`). |
 

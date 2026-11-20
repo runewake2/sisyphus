@@ -1,0 +1,203 @@
+:root {
+  color-scheme: light;
+  --surface-0: #f4f4f2;
+  --surface-1: #fcfcfb;
+  --surface-2: #f0efec;
+  --border: #e2e1dc;
+  --border-strong: #c9c8c1;
+  --text-primary: #0b0b0b;
+  --text-secondary: #52514e;
+  --text-muted: #85847e;
+  --accent: #2a78d6;
+  --accent-soft: #e4eefb;
+  --grid: #e9e8e4;
+
+  /* Categorical slots 1-3 validate for all pairs, so a scatter such as the cloud may use them. */
+  --c-state-open: #2a78d6;
+  --c-state-in-progress: #eb6834;
+  --c-state-closed: #1baf7a;
+  --c-type-feature: #2a78d6;
+  --c-type-bug: #eb6834;
+  --c-type-other: #1baf7a;
+  /* Priority is ordinal: one blue ramp, darkest for the most urgent. */
+  --c-priority-critical: #104281;
+  --c-priority-high: #256abf;
+  --c-priority-medium: #5598e7;
+  --c-priority-low: #9ec5f4;
+
+  --status-good: #0ca30c;
+  --status-warning: #fab219;
+  --status-critical: #d03b3b;
+
+  --syn-cmd: #7a3e9d;
+  --syn-flag: #1f6fb5;
+  --syn-str: #2f7d32;
+  --syn-op: #b5531b;
+  --syn-var: #9a6a00;
+
+  --radius: 8px;
+  --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, 'Segoe UI', Inter, Roboto, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --surface-0: #121211;
+    --surface-1: #1a1a19;
+    --surface-2: #242423;
+    --border: #2f2f2d;
+    --border-strong: #45453f;
+    --text-primary: #f0efec;
+    --text-secondary: #c3c2b7;
+    --text-muted: #8f8e86;
+    --accent: #3987e5;
+    --accent-soft: #1b2b40;
+    --syn-cmd: #c79bea;
+    --syn-flag: #7db8f0;
+    --syn-str: #8fcf8a;
+    --syn-op: #f0a073;
+    --syn-var: #e6c46b;
+    --grid: #2a2a28;
+
+    --c-state-open: #3987e5;
+    --c-state-in-progress: #d95926;
+    --c-state-closed: #199e70;
+    --c-type-feature: #3987e5;
+    --c-type-bug: #d95926;
+    --c-type-other: #199e70;
+    --c-priority-critical: #cde2fb;
+    --c-priority-high: #86b6ef;
+    --c-priority-medium: #3987e5;
+    --c-priority-low: #1c5cab;
+  }
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--surface-0);
+  color: var(--text-primary);
+  font: 14px/1.5 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+#app { height: 100%; }
+
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+button, select, input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 3px 10px;
+  cursor: pointer;
+}
+button:hover { border-color: var(--border-strong); }
+button.active { background: var(--accent-soft); border-color: var(--accent); color: var(--text-primary); }
+
+input[type='search'], input[type='text'], select {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+code, pre, .mono { font-family: var(--mono); font-size: 0.9em; }
+
+.muted { color: var(--text-muted); }
+.secondary { color: var(--text-secondary); }
+
+.dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+}
+
+/* Rendered issue Markdown. */
+.prose { color: var(--text-primary); line-height: 1.65; overflow-wrap: anywhere; }
+.prose > :first-child { margin-top: 0; }
+.prose > :last-child { margin-bottom: 0; }
+.prose p, .prose ul, .prose ol, .prose pre, .prose blockquote, .prose .table-wrap { margin: 0 0 0.85em; }
+.prose h1, .prose h2, .prose h3, .prose h4 { line-height: 1.3; margin: 1.3em 0 0.5em; font-weight: 600; }
+.prose h3 { font-size: 1.05em; }
+.prose h4 { font-size: 1em; color: var(--text-secondary); }
+.prose ul, .prose ol { padding-left: 1.4em; }
+.prose li { margin: 0.2em 0; }
+.prose li > p { margin: 0.2em 0; }
+/* The checkbox sits outside the flow, so that code spans and check lines wrap with the text. */
+.prose li:has(> input[type='checkbox'], > .task-box) { list-style: none; position: relative; margin-left: -1.4em; padding-left: 1.55em; }
+.prose li > input[type='checkbox'], .prose li > .task-box { position: absolute; left: 0; top: 0.3em; margin: 0; accent-color: var(--status-good); }
+.task-box { display: inline-block; width: 13px; height: 13px; border: 1px solid var(--border-strong); border-radius: 3px; background: var(--surface-1); vertical-align: -2px; }
+.task-box[data-task='/'] { background: linear-gradient(90deg, var(--c-state-in-progress) 50%, var(--surface-1) 50%); border-color: var(--c-state-in-progress); }
+.task-box[data-task='-'] { background: linear-gradient(var(--text-muted), var(--text-muted)) center / 9px 2px no-repeat, var(--surface-1); }
+.prose li:has(> .task-box[data-task='-']) { color: var(--text-muted); text-decoration: line-through; }
+.prose .result { font-size: 0.8em; padding: 0 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-muted); white-space: nowrap; }
+.prose .result-failed { color: var(--status-critical); border-color: var(--status-critical); }
+.prose li:has(> input[type='checkbox']:checked) { color: var(--text-secondary); }
+.prose .check-line { display: block; font-size: 0.85em; color: var(--text-muted); }
+.sh-cmd { color: var(--syn-cmd); font-weight: 600; }
+.sh-flag { color: var(--syn-flag); }
+.sh-str { color: var(--syn-str); }
+.sh-op { color: var(--syn-op); font-weight: 600; }
+.sh-var { color: var(--syn-var); }
+.sh-comment { color: var(--text-muted); font-style: italic; }
+.prose .check-script { border: 0; background: none; padding: 0; font: inherit; font-family: var(--mono); color: var(--accent); cursor: pointer; }
+.prose .check-script:hover { text-decoration: underline; }
+#s-checks h3.flash { background: var(--accent-soft); transition: background 0.3s; }
+.prose code {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.05em 0.35em;
+}
+.prose pre {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.8em 1em;
+  overflow-x: auto;
+  line-height: 1.5;
+}
+.prose pre code { background: none; border: 0; padding: 0; font-size: 0.85em; }
+.prose blockquote {
+  border-left: 3px solid var(--border-strong);
+  margin-left: 0;
+  padding: 0.1em 0 0.1em 1em;
+  color: var(--text-secondary);
+}
+.prose blockquote.callout {
+  border-left-color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  padding: 0.6em 1em;
+  color: var(--text-primary);
+}
+.prose blockquote.callout-warning, .prose blockquote.callout-caution, .prose blockquote.callout-danger {
+  border-left-color: var(--status-warning);
+}
+.prose .callout-title { font-weight: 600; margin-bottom: 0.3em; }
+.prose .table-wrap { overflow-x: auto; }
+.prose table { border-collapse: collapse; font-size: 0.93em; }
+.prose th, .prose td { border: 1px solid var(--border); padding: 0.35em 0.7em; text-align: left; vertical-align: top; }
+.prose th { background: var(--surface-2); font-weight: 600; }
+.prose hr { border: 0; border-top: 1px solid var(--border); margin: 1.5em 0; }
+.prose a.wikilink-issue {
+  background: var(--accent-soft);
+  border-radius: 4px;
+  padding: 0 0.3em;
+}
+.prose a.wikilink-note { border-bottom: 1px dashed currentColor; }
+.prose a.wikilink-note:hover { text-decoration: none; }
+.prose img { max-width: 100%; }
