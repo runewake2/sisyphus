@@ -16,6 +16,7 @@ import (
 	"github.com/mattn/go-runewidth"
 	"github.com/runewake2/sisyphus"
 	"github.com/runewake2/sisyphus/internal/issuefile"
+	"github.com/runewake2/sisyphus/internal/issues"
 	"github.com/runewake2/sisyphus/internal/markdown"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -118,7 +119,7 @@ func newCommand(findRoot func() (string, error)) *cobra.Command {
 				return errors.New("Give a name, or a --title to make the name from, for example: sisyphus new --title \"Fix the login bug\"")
 			}
 			if err := firstError(
-				oneOf("state", state, states),
+				oneOf("state", state, issues.States),
 				oneOf("priority", priority, priorities),
 				oneOf("effort", effort, efforts),
 				resolutionFlag(cmd, resolution),
@@ -150,7 +151,7 @@ func newCommand(findRoot func() (string, error)) *cobra.Command {
 	}
 	flags := cmd.Flags()
 	flags.StringVarP(&title, "title", "t", "", "Issue title. The default is made from the name.")
-	flags.StringVarP(&state, "state", "s", "open", "The state of the new issue: "+strings.Join(states, ", ")+".")
+	flags.StringVarP(&state, "state", "s", "open", "The state of the new issue: "+strings.Join(issues.States, ", ")+".")
 	flags.StringVarP(&resolution, "resolution", "r", "", "When the state is closed: "+strings.Join(resolutions, ", ")+". Defaults to completed.")
 	flags.StringVarP(&priority, "priority", "p", "medium", "The priority of the issue: "+strings.Join(priorities, ", ")+".")
 	flags.StringVarP(&effort, "effort", "e", "medium", "The effort of the issue: "+strings.Join(efforts, ", ")+".")
@@ -177,14 +178,14 @@ func updateCommand(findRoot func() (string, error)) *cobra.Command {
 		Short: "Change the state or the fields of an issue.",
 		Long: "Change the state of an issue and move it to the directory of the new state, or change its fields.\n\n" +
 			"<name> is an issue's full name, its file name, [[issue-name]], #issue-name, or a path to the issue. " +
-			"A file name that more than one issue has is refused. <state> is " + strings.Join(states, ", ") + ". " +
+			"A file name that more than one issue has is refused. <state> is " + strings.Join(issues.States, ", ") + ". " +
 			"Without <state>, the state does not change, and at least one flag must be given.",
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			state := ""
 			if len(args) == 2 {
 				state = args[1]
-				if err := oneOf("state", state, states); err != nil {
+				if err := oneOf("state", state, issues.States); err != nil {
 					return err
 				}
 			} else if cmd.Flags().NFlag() == 0 {
@@ -405,8 +406,8 @@ func showCommand(findRoot func() (string, error)) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			x := loadIndex(root)
-			name, issue, doc, err := x.load(args[0])
+			x := newIndex(root)
+			name, issue, doc, err := loadIssue(x, args[0])
 			if err != nil {
 				return err
 			}
@@ -464,12 +465,12 @@ func graphCommand(findRoot func() (string, error)) *cobra.Command {
 					return err
 				}
 			}
-			x := loadIndex(root)
-			issue, err := x.find(issueName(args[0]))
+			x := newIndex(root)
+			issue, err := findIssue(x, issues.Name(args[0]))
 			if err != nil {
 				return err
 			}
-			graph := buildGraph(x, issue.name, full, shown)
+			graph := buildGraph(x, issue.Name, full, shown)
 			switch {
 			case asJSON:
 				encoder := json.NewEncoder(cmd.OutOrStdout())
@@ -501,7 +502,7 @@ func graphCommand(findRoot func() (string, error)) *cobra.Command {
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print the nodes and edges as JSON instead of a drawing.")
 	cmd.Flags().BoolVar(&asMermaid, "mermaid", false, "Print Mermaid flowchart source instead of a drawing, for example to paste into a Markdown file.")
 	cmd.Flags().BoolVar(&full, "full", false, "Draw every issue linked to <name> by parent or depends-on, not only what is below it and the path above it.")
-	cmd.Flags().StringVarP(&state, "state", "s", "", "Draw only the issues in these states, comma-separated: "+strings.Join(states, ", ")+", or all (the default). The issue <name> is always drawn.")
+	cmd.Flags().StringVarP(&state, "state", "s", "", "Draw only the issues in these states, comma-separated: "+strings.Join(issues.States, ", ")+", or all (the default). The issue <name> is always drawn.")
 	cmd.Flags().StringVar(&color, "color", color, "Color the drawing: auto (on a terminal, unless NO_COLOR is set), always, or never.")
 	cmd.Flags().IntVar(&maxIssues, "max-issues", maxIssues, "Do not draw more issues than this; use --json or --mermaid for a larger graph. 0 means no limit.")
 	cmd.MarkFlagsMutuallyExclusive("json", "mermaid")
@@ -605,7 +606,7 @@ func listCommand(findRoot func() (string, error)) *cobra.Command {
 		},
 	}
 	flags := cmd.Flags()
-	flags.StringVarP(&state, "state", "s", "", "Comma-separated states to include: "+strings.Join(states, ", ")+", or all. Default: open, in-progress.")
+	flags.StringVarP(&state, "state", "s", "", "Comma-separated states to include: "+strings.Join(issues.States, ", ")+", or all. Default: open, in-progress.")
 	flags.StringVarP(&priority, "priority", "p", "", "Comma-separated priorities to include: "+strings.Join(priorities, ", ")+".")
 	flags.StringVar(&tags, "tags", "", "Comma-separated tags, for example \"bug\"; matches an issue with any of them. Built-in: "+strings.Join(builtinTags, ", ")+".")
 	flags.StringVar(&owner, "owner", "", "Only issues with exactly this owner.")
@@ -708,7 +709,7 @@ func searchCommand(findRoot func() (string, error)) *cobra.Command {
 		},
 	}
 	flags := cmd.Flags()
-	flags.StringVarP(&state, "state", "s", "", "Comma-separated states to include: "+strings.Join(states, ", ")+", or all. Default: open, in-progress.")
+	flags.StringVarP(&state, "state", "s", "", "Comma-separated states to include: "+strings.Join(issues.States, ", ")+", or all. Default: open, in-progress.")
 	flags.StringVarP(&priority, "priority", "p", "", "Comma-separated priorities to include: "+strings.Join(priorities, ", ")+".")
 	flags.StringVar(&tags, "tags", "", "Comma-separated tags, for example \"bug\"; matches an issue with any of them. Built-in: "+strings.Join(builtinTags, ", ")+".")
 	flags.StringVar(&owner, "owner", "", "Only issues with exactly this owner.")
@@ -944,7 +945,7 @@ func printPath(cmd *cobra.Command, findRoot func() (string, error), operation fu
 	if err != nil {
 		return err
 	}
-	result := writeResult{issueView: newIssueView(issueName(path), doc, false), Path: path, Warnings: []string{}}
+	result := writeResult{issueView: newIssueView(issues.Name(path), doc, false), Path: path, Warnings: []string{}}
 	for _, line := range markdown.SplitLines(collected.String()) {
 		result.Warnings = append(result.Warnings, strings.TrimPrefix(line, "Warning: "))
 	}
@@ -1231,13 +1232,13 @@ func editDistance(a, b string) int {
 }
 
 // filterStates are the values of --state of list and search: a state, or all for every state.
-var filterStates = append(slices.Clone(states), "all")
+var filterStates = append(slices.Clone(issues.States), "all")
 
 // stateFilter reads a --state value of list or search: a comma-separated list of states, or "all".
 func stateFilter(value string) []string {
 	values := issuefile.ParseList(value)
 	if slices.Contains(values, "all") {
-		return slices.Clone(states)
+		return slices.Clone(issues.States)
 	}
 	return values
 }

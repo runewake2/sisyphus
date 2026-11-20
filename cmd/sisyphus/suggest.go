@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/runewake2/sisyphus/internal/issues"
 )
 
 // maxSuggestions is the largest number of issues that the error for an unknown name suggests.
@@ -14,25 +16,25 @@ const maxSuggestions = 3
 // issues whose names and titles share the most words with name, for example
 // " Did you mean: update-docs-site (Update the docs site theme)?". It returns "" when no issue shares
 // a word. Models guess names, and the list lets them correct the call.
-func suggestIssues(x *issueIndex, name string) string {
+func suggestIssues(x *issues.Index, name string) string {
 	wanted := meaningfulWords(name)
 	if len(wanted) == 0 {
 		return ""
 	}
 	type candidate struct {
-		issue issueFile
+		issue issues.File
 		title string
 		score float64
 	}
-	issues := x.all()
-	x.preload(issues, false)
+	issues := x.All()
+	x.Preload(issues, false)
 	var candidates []candidate
 	for _, issue := range issues {
 		title := ""
-		if doc, err := x.header(issue); err == nil {
+		if doc, err := x.Header(issue); err == nil {
 			title = doc.Get("title")
 		}
-		have := meaningfulWords(issue.name + " " + title)
+		have := meaningfulWords(issue.Name + " " + title)
 		score := 0.0
 		for _, word := range wanted {
 			score += wordMatch(word, have)
@@ -49,13 +51,13 @@ func suggestIssues(x *issueIndex, name string) string {
 			return 1
 		}
 		// An issue that is not closed is the more likely target.
-		if closedA, closedB := a.issue.state == "closed", b.issue.state == "closed"; closedA != closedB {
+		if closedA, closedB := a.issue.State == "closed", b.issue.State == "closed"; closedA != closedB {
 			if closedB {
 				return -1
 			}
 			return 1
 		}
-		return strings.Compare(a.issue.name, b.issue.name)
+		return strings.Compare(a.issue.Name, b.issue.Name)
 	})
 	if len(candidates) == 0 {
 		return ""
@@ -63,10 +65,10 @@ func suggestIssues(x *issueIndex, name string) string {
 	var names []string
 	for _, c := range candidates[:min(maxSuggestions, len(candidates))] {
 		label := c.title
-		if c.issue.state == "closed" {
+		if c.issue.State == "closed" {
 			label = "closed: " + label
 		}
-		names = append(names, fmt.Sprintf("%s (%s)", c.issue.name, label))
+		names = append(names, fmt.Sprintf("%s (%s)", c.issue.Name, label))
 	}
 	return " Did you mean: " + strings.Join(names, ", ") + "?"
 }

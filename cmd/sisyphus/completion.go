@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/runewake2/sisyphus/internal/issuefile"
+	"github.com/runewake2/sisyphus/internal/issues"
 	"github.com/spf13/cobra"
 )
 
@@ -124,7 +125,7 @@ func addCompletions(root *cobra.Command, findRoot func() (string, error)) {
 				}
 				switch kinds[len(args)] {
 				case stateArgument:
-					return prefixed(states, toComplete), cobra.ShellCompDirectiveNoFileComp
+					return prefixed(issues.States, toComplete), cobra.ShellCompDirectiveNoFileComp
 				case sectionArgument:
 					return completeSections(findRoot, args[0], toComplete)
 				default:
@@ -137,14 +138,14 @@ func addCompletions(root *cobra.Command, findRoot func() (string, error)) {
 		}
 		multiple := slices.Contains(filterCommands, cmd.Name())
 		values := map[string][]string{
-			"state":      states,
+			"state":      issues.States,
 			"priority":   priorities,
 			"effort":     efforts,
 			"resolution": resolutions,
 			"color":      {"auto", "always", "never"},
 		}
 		if multiple {
-			values["state"] = append(slices.Clone(states), "all")
+			values["state"] = append(slices.Clone(issues.States), "all")
 		}
 		for flag, choices := range values {
 			if cmd.Flags().Lookup(flag) == nil {
@@ -229,29 +230,29 @@ func completeIssues(findRoot func() (string, error), kind argumentKind, toComple
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
-	index := loadIndex(root)
-	var issues []issueFile
-	for _, issue := range index.all() {
-		if !strings.HasPrefix(issue.name, toComplete) ||
-			kind == openIssue && issue.state != "open" ||
-			kind == unclosedIssue && issue.state == "closed" {
+	index := newIndex(root)
+	var issues []issues.File
+	for _, issue := range index.All() {
+		if !strings.HasPrefix(issue.Name, toComplete) ||
+			kind == openIssue && issue.State != "open" ||
+			kind == unclosedIssue && issue.State == "closed" {
 			continue
 		}
 		issues = append(issues, issue)
 	}
 	describe := len(issues) <= describeLimit
 	if describe {
-		index.preload(issues, false)
+		index.Preload(issues, false)
 	}
 	result := make([]cobra.Completion, 0, len(issues))
 	for _, issue := range issues {
 		title := ""
 		if describe {
-			if doc, err := index.header(issue); err == nil {
+			if doc, err := index.Header(issue); err == nil {
 				title = doc.Get("title")
 			}
 		}
-		result = append(result, cobra.CompletionWithDesc(issue.name, title))
+		result = append(result, cobra.CompletionWithDesc(issue.Name, title))
 	}
 	return slices.Compact(result), cobra.ShellCompDirectiveNoFileComp
 }
@@ -263,7 +264,7 @@ func completeSections(findRoot func() (string, error), reference, toComplete str
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
-	_, _, doc, err := loadIndex(root).load(reference)
+	_, _, doc, err := loadIssue(newIndex(root), reference)
 	if err != nil {
 		return nil, cobra.ShellCompDirectiveNoFileComp
 	}
@@ -280,11 +281,11 @@ func completeSections(findRoot func() (string, error), reference, toComplete str
 func tagsInUse(findRoot func() (string, error)) []string {
 	tags := slices.Clone(builtinTags)
 	if root, err := findRoot(); err == nil {
-		index := loadIndex(root)
-		issues := index.all()
-		index.preload(issues, false)
+		index := newIndex(root)
+		issues := index.All()
+		index.Preload(issues, false)
 		for _, issue := range issues {
-			if doc, err := index.header(issue); err == nil {
+			if doc, err := index.Header(issue); err == nil {
 				tags = append(tags, issuefile.ParseList(doc.Get("tags"))...)
 			}
 		}

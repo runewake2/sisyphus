@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/runewake2/sisyphus/internal/issues"
 )
 
 func TestNewCreatesAnOpenIssueFromTheTemplate(t *testing.T) {
@@ -322,8 +324,8 @@ func TestNewTakesMoreThanOneDependency(t *testing.T) {
 	r.mustRun("new", "comma-issue-test", "--depends-on", "first-issue-test,second-issue-test")
 	r.mustRun("new", "repeated-issue-test", "--depends-on", "first-issue-test", "--depends-on", "third-issue-test,first-issue-test")
 
-	equalSlices(t, []string{"first-issue-test", "second-issue-test"}, parseDependsOn(r.frontmatter("issues/open/comma-issue-test.md").Get("depends-on")))
-	equalSlices(t, []string{"first-issue-test", "third-issue-test"}, parseDependsOn(r.frontmatter("issues/open/repeated-issue-test.md").Get("depends-on")))
+	equalSlices(t, []string{"first-issue-test", "second-issue-test"}, issues.ParseDependsOn(r.frontmatter("issues/open/comma-issue-test.md").Get("depends-on")))
+	equalSlices(t, []string{"first-issue-test", "third-issue-test"}, issues.ParseDependsOn(r.frontmatter("issues/open/repeated-issue-test.md").Get("depends-on")))
 }
 
 func TestNewNamesTheDependencyThatDoesNotExist(t *testing.T) {

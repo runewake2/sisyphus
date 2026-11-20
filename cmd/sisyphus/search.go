@@ -62,7 +62,7 @@ type searchOptions struct {
 func searchIssues(root string, o searchOptions) ([]searchRow, error) {
 	terms := queryTerms(o.query)
 
-	x := loadIndex(root)
+	x := newIndex(root)
 	o.filters.withBody = true
 	if err := checkParentFilter(x, o.filters); err != nil {
 		return nil, err

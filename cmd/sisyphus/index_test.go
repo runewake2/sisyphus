@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/runewake2/sisyphus/internal/issues"
 )
 
 // readsOf runs one command and returns how many times it read each state directory and each issue file.
@@ -40,7 +42,7 @@ func TestEveryCommandReadsEachStateDirectoryAndIssueFileOnce(t *testing.T) {
 
 			reads := readsOf(r, args...)
 
-			for _, state := range states {
+			for _, state := range issues.States {
 				isTrue(t, reads["issues/"+state] <= 1, "each state directory is read at most once")
 			}
 			for path, count := range reads {
@@ -93,7 +95,7 @@ func TestCommandsFindAFullNameWithoutReadingTheStateDirectories(t *testing.T) {
 
 			reads := readsOf(r, args...)
 
-			for _, state := range states {
+			for _, state := range issues.States {
 				equal(t, 0, reads["issues/"+state])
 			}
 		})

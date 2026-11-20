@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/runewake2/sisyphus/internal/issuefile"
+	"github.com/runewake2/sisyphus/internal/issues"
 )
 
 // listRow is one issue in "sisyphus list".
@@ -81,41 +82,6 @@ func nonEmpty(m map[string]string) map[string]string {
 	return m
 }
 
-// isBlocked reports whether doc depends on any issue that is not closed.
-func isBlocked(x *issueIndex, doc *issuefile.Document) bool {
-	return len(openDependencies(x, doc)) > 0
-}
-
-// openDependencies returns the full names of the depends-on issues of doc that are not closed.
-func openDependencies(x *issueIndex, doc *issuefile.Document) []string {
-	var open []string
-	for _, dep := range parseDependsOn(doc.Get("depends-on")) {
-		match, found, err := x.match(dep)
-		if err == nil && found && match.state != "closed" {
-			open = append(open, match.name)
-		}
-	}
-	return open
-}
-
-// parentsWithOpenSubIssues returns the full names of the issues that have a sub-issue that is not
-// closed. Such an issue waits on its sub-issues, so it is not ready.
-func parentsWithOpenSubIssues(x *issueIndex) map[string]bool {
-	parents := map[string]bool{}
-	x.preload(x.all(), false)
-	for _, issue := range x.all() {
-		if issue.state == "closed" {
-			continue
-		}
-		if doc, err := x.header(issue); err == nil {
-			if parent := x.canonical(doc.Get("parent")); parent != "" {
-				parents[parent] = true
-			}
-		}
-	}
-	return parents
-}
-
 // matchedIssue is one issue that matched a set of frontmatter filters, before formatting as a row.
 type matchedIssue struct {
 	name string
@@ -124,34 +90,34 @@ type matchedIssue struct {
 
 // matchingIssues returns every issue matching o's frontmatter filters, unsorted. With no state
 // filter, only open and in-progress issues are matched.
-func matchingIssues(x *issueIndex, o listOptions) []matchedIssue {
+func matchingIssues(x *issues.Index, o listOptions) []matchedIssue {
 	stateFilter := o.states
 	if len(stateFilter) == 0 {
 		stateFilter = []string{"open", "in-progress"}
 	}
 	parentFilter := ""
 	if o.parent != "" {
-		parentFilter = x.canonical(o.parent)
+		parentFilter = x.Canonical(o.parent)
 	}
 	var waitsOnSubIssues map[string]bool
 	var claims claimStore
 	if o.readyOnly {
-		waitsOnSubIssues = parentsWithOpenSubIssues(x)
-		claims = openClaims(x.root)
+		waitsOnSubIssues = issues.ParentsWithOpenSubIssues(x)
+		claims = openClaims(x.Root)
 	}
 
-	var inStates []issueFile
-	for _, issue := range x.all() {
-		if slices.Contains(stateFilter, issue.state) {
+	var inStates []issues.File
+	for _, issue := range x.All() {
+		if slices.Contains(stateFilter, issue.State) {
 			inStates = append(inStates, issue)
 		}
 	}
-	x.preload(inStates, o.withBody)
+	x.Preload(inStates, o.withBody)
 	var matches []matchedIssue
 	for _, issue := range inStates {
-		load := x.header
+		load := x.Header
 		if o.withBody {
-			load = x.document
+			load = x.Document
 		}
 		doc, err := load(issue)
 		warnIssueProblems(x, issue, doc, err, o.warnings)
@@ -170,39 +136,39 @@ func matchingIssues(x *issueIndex, o listOptions) []matchedIssue {
 		if len(o.metadata) > 0 && !matchesMetadata(issuefile.ParseMetadata(doc.Get("metadata")), o.metadata) {
 			continue
 		}
-		if parentFilter != "" && x.canonical(doc.Get("parent")) != parentFilter {
+		if parentFilter != "" && x.Canonical(doc.Get("parent")) != parentFilter {
 			continue
 		}
-		if o.blockedOnly && !isBlocked(x, doc) {
+		if o.blockedOnly && !issues.IsBlocked(x, doc) {
 			continue
 		}
-		if o.readyOnly && (issue.state == "closed" || isBlocked(x, doc) || waitsOnSubIssues[issue.name]) {
+		if o.readyOnly && (issue.State == "closed" || issues.IsBlocked(x, doc) || waitsOnSubIssues[issue.Name]) {
 			continue
 		}
-		if o.readyOnly && issue.state != "in-progress" {
+		if o.readyOnly && issue.State != "in-progress" {
 			// Another workspace started the issue, and its work has not merged yet.
-			if _, claimed := claims.claimedElsewhere(issue.name); claimed {
+			if _, claimed := claims.claimedElsewhere(issue.Name); claimed {
 				continue
 			}
 		}
-		matches = append(matches, matchedIssue{name: issue.name, doc: doc})
+		matches = append(matches, matchedIssue{name: issue.Name, doc: doc})
 	}
 	return matches
 }
 
 // checkParentFilter fails when o.parent is given and does not name exactly one issue, so that a
 // typo is not shown as an epic with no sub-issues.
-func checkParentFilter(x *issueIndex, o listOptions) error {
+func checkParentFilter(x *issues.Index, o listOptions) error {
 	if o.parent == "" {
 		return nil
 	}
-	_, err := x.find(issueName(o.parent))
+	_, err := findIssue(x, issues.Name(o.parent))
 	return err
 }
 
 // listIssues returns every issue that matches o, sorted by state, then priority, then name.
 func listIssues(root string, o listOptions) ([]listRow, error) {
-	x := loadIndex(root)
+	x := newIndex(root)
 	if err := checkParentFilter(x, o); err != nil {
 		return nil, err
 	}
@@ -229,7 +195,7 @@ func listIssues(root string, o listOptions) ([]listRow, error) {
 // compareByStatePriorityName orders issues by state (open, in-progress, closed), then priority
 // (critical..low), then name, the sort sisyphus list and sisyphus search both use.
 func compareByStatePriorityName(stateA, stateB, priorityA, priorityB, nameA, nameB string) int {
-	if d := slices.Index(states, stateA) - slices.Index(states, stateB); d != 0 {
+	if d := slices.Index(issues.States, stateA) - slices.Index(issues.States, stateB); d != 0 {
 		return d
 	}
 	if d := slices.Index(priorities, priorityA) - slices.Index(priorities, priorityB); d != 0 {

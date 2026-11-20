@@ -8,6 +8,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/runewake2/sisyphus/internal/issues"
 )
 
 // issueGraph is "sisyphus graph": the focus issue, every issue below it, and the path above it, or
@@ -66,17 +68,17 @@ const (
 // Unless full is set, only name, everything below it, and the path above it are kept, and the
 // rest are counted as hidden. With shown, only the issues in those states are drawn, and name; see
 // filterStates.
-func buildGraph(x *issueIndex, name string, full bool, shown []string) issueGraph {
+func buildGraph(x *issues.Index, name string, full bool, shown []string) issueGraph {
 	all := map[string]graphNode{}
 	var edges []graphEdge
-	for _, m := range matchingIssues(x, listOptions{states: states}) {
+	for _, m := range matchingIssues(x, listOptions{states: issues.States}) {
 		issue := m.name
 		all[issue] = graphNode{Name: issue, Title: m.doc.Get("title"), State: m.doc.Get("state"), Resolution: m.doc.Get("resolution")}
-		if parent := x.canonical(m.doc.Get("parent")); parent != "" {
+		if parent := x.Canonical(m.doc.Get("parent")); parent != "" {
 			edges = append(edges, graphEdge{From: parent, To: issue, Kind: parentEdge})
 		}
-		for _, dependency := range parseDependsOn(m.doc.Get("depends-on")) {
-			edges = append(edges, graphEdge{From: x.canonical(dependency), To: issue, Kind: dependsOnEdge})
+		for _, dependency := range issues.ParseDependsOn(m.doc.Get("depends-on")) {
+			edges = append(edges, graphEdge{From: x.Canonical(dependency), To: issue, Kind: dependsOnEdge})
 		}
 	}
 

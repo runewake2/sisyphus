@@ -18,20 +18,6 @@ type linkRow struct {
 	Resolved string `json:"resolved"`
 }
 
-// issueName returns the issue name in reference: the link target without ".md". A path to an issue
-// file loses everything up to and including issues/<state>/, so that only the full name remains.
-func issueName(reference string) string {
-	target := trimMarkdownExtension(strings.Trim(strings.ReplaceAll(wikilink.Target(reference), `\`, "/"), "/"))
-	target = strings.TrimPrefix(target, "./")
-	for _, state := range states {
-		marker := "issues/" + state + "/"
-		if i := strings.LastIndex("/"+target, "/"+marker); i >= 0 {
-			return target[i+len(marker):]
-		}
-	}
-	return target
-}
-
 // repoCandidates finds every file that a wikilink of the tracker at root can point to: every file of
 // the working copy that holds root, as Obsidian does with a vault at the root of the repo. A tracker
 // below another one ("sisyphus init --nested") so resolves links to the documents of the whole repo.

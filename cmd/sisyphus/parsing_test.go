@@ -10,21 +10,6 @@ import (
 	"github.com/runewake2/sisyphus/internal/issuefile"
 )
 
-func TestIssueNameFindsTheNameOfAnIssue(t *testing.T) {
-	cases := []struct{ reference, expected string }{
-		{"issue-name", "issue-name"},
-		{"[[issue-name]]", "issue-name"},
-		{"#issue-name", "issue-name"},
-		{"issues/open/issue-name.md", "issue-name"},
-		{`issues\open\issue-name.md`, "issue-name"},
-	}
-	for _, c := range cases {
-		t.Run(c.reference, func(t *testing.T) {
-			equal(t, c.expected, issueName(c.reference))
-		})
-	}
-}
-
 func TestDocumentParsesFrontmatterAndBody(t *testing.T) {
 	doc, err := issuefile.Parse("---\ntitle: \"A \\\"quoted\\\" title\"\nstate: open   # comment\nname: 'single'\n---\n\n# Body\n")
 	if err != nil {

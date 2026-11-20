@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/runewake2/sisyphus/internal/issues"
 )
 
 func TestShowPrintsFieldsAndBody(t *testing.T) {
@@ -130,7 +132,7 @@ func TestCommandsFindAnIssueWithoutRegardToCase(t *testing.T) {
 	r.mustRun("depends-on", "fix-login-bug", "[[FIRST-ISSUE-TEST]]")
 
 	equal(t, "high", r.frontmatter("issues/open/first-issue-test.md").Get("priority"))
-	equalSlices(t, []string{"first-issue-test"}, parseDependsOn(r.frontmatter("issues/open/web/fix-login-bug.md").Get("depends-on")))
+	equalSlices(t, []string{"first-issue-test"}, issues.ParseDependsOn(r.frontmatter("issues/open/web/fix-login-bug.md").Get("depends-on")))
 }
 
 func TestShowHidesEmptyFieldsAndTemplateSections(t *testing.T) {

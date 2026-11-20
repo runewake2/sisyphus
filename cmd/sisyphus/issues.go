@@ -17,20 +17,17 @@ import (
 
 	"github.com/runewake2/sisyphus/internal/checks"
 	"github.com/runewake2/sisyphus/internal/issuefile"
+	"github.com/runewake2/sisyphus/internal/issues"
 	"github.com/runewake2/sisyphus/internal/markdown"
 	"golang.org/x/text/unicode/norm"
 )
 
 var (
-	states      = []string{"open", "in-progress", "closed"}
 	resolutions = []string{"completed", "abandoned"}
 	priorities  = []string{"critical", "high", "medium", "low"}
 	efforts     = []string{"small", "medium", "large", "x-large"}
 	// builtinTags are suggested in the template and in --help. Tags stay free-form: these are not enforced.
 	builtinTags = []string{"bug", "feature"}
-	namePattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+){1,5}$`)
-	// directoryPattern is the shape of each directory in a full issue name such as web/auth/fix-login-bug.
-	directoryPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 )
 
 const (
@@ -62,31 +59,11 @@ type newOptions struct {
 	metadata                                        map[string]string
 }
 
-// issueFile is one issue on disk. name is the full issue name: the path below issues/<state>/,
-// without ".md", for example web/auth/fix-login-bug.
-type issueFile struct {
-	state string
-	path  string
-	name  string
-}
-
-// validName reports whether name is a valid full issue name: 2-6 kebab-case words, optionally
-// below kebab-case directories.
-func validName(name string) bool {
-	parts := strings.Split(name, "/")
-	for _, directory := range parts[:len(parts)-1] {
-		if !directoryPattern.MatchString(directory) {
-			return false
-		}
-	}
-	return namePattern.MatchString(parts[len(parts)-1])
-}
-
 // warnOpenDependencies warns when an issue is in progress while some of its depends-on issues are
 // not closed. depends-on means "must close before this one can start". It is a warning, not an
 // error, because a person may start blocked work on purpose.
-func warnOpenDependencies(x *issueIndex, name string, doc *issuefile.Document, warnings io.Writer) {
-	if open := openDependencies(x, doc); len(open) > 0 {
+func warnOpenDependencies(x *issues.Index, name string, doc *issuefile.Document, warnings io.Writer) {
+	if open := issues.OpenDependencies(x, doc); len(open) > 0 {
 		warn(warnings, fmt.Sprintf("Issue '%s' is in progress, but it depends on issues that are not closed: %s.", name, strings.Join(open, ", ")))
 	}
 }
@@ -131,7 +108,7 @@ func baseName(name string) string {
 }
 
 func newIssue(root string, o newOptions, warnings io.Writer) (string, error) {
-	x := loadIndex(root)
+	x := newIndex(root)
 	if o.name == "" && o.title != nil {
 		// Without a name, make it from the title, as sisyphus slug does.
 		name, err := uniqueSlug(root, *o.title)
@@ -140,7 +117,7 @@ func newIssue(root string, o newOptions, warnings io.Writer) (string, error) {
 		}
 		o.name = name
 	}
-	if !validName(o.name) {
+	if !issues.ValidName(o.name) {
 		message := fmt.Sprintf("Invalid issue name '%s'. Use 2-6 lowercase words in kebab-case, for example fix-login-bug, optionally below kebab-case directories, for example web/auth/fix-login-bug.", o.name)
 		if suggestion, err := uniqueSlug(root, o.name); err == nil && o.title == nil {
 			message += fmt.Sprintf(" To use it as the title, run: sisyphus new %s --title %s", suggestion, issuefile.Quote(o.name))
@@ -163,8 +140,8 @@ func newIssue(root string, o newOptions, warnings io.Writer) (string, error) {
 		}
 	}
 
-	if existing := x.exactOf(o.name); len(existing) > 0 {
-		return "", fmt.Errorf("Issue '%s' already exists: %s.", o.name, relative(root, existing[0].path))
+	if existing := x.Exact(o.name); len(existing) > 0 {
+		return "", fmt.Errorf("Issue '%s' already exists: %s.", o.name, relative(root, existing[0].Path))
 	}
 	if clashes := nameClashes(root, baseName(o.name)); len(clashes) > 0 {
 		advice := fmt.Sprintf("Link to the full name, [[%s]].", o.name)
@@ -248,7 +225,7 @@ func newIssue(root string, o newOptions, warnings io.Writer) (string, error) {
 	doc.Set("parent", parentValue)
 	doc.Set("remote", remoteField)
 	if len(dependsOnValue) > 0 {
-		doc.Set("depends-on", formatDependsOn(dependsOnValue))
+		doc.Set("depends-on", issues.FormatDependsOn(dependsOnValue))
 	}
 	for i, line := range doc.Body {
 		if line == "# <Title>" {
@@ -269,7 +246,7 @@ func newIssue(root string, o newOptions, warnings io.Writer) (string, error) {
 			return "", err
 		}
 	}
-	destination := issuePath(root, o.state, o.name)
+	destination := issues.FilePath(root, o.state, o.name)
 	if err := saveIssue(root, doc, destination, destination); err != nil {
 		return "", err
 	}
@@ -313,18 +290,18 @@ type updateOptions struct {
 
 // updateIssue changes the issue that reference gives. An empty state keeps the current state.
 func updateIssue(root, reference, state string, o updateOptions, warnings io.Writer) (string, error) {
-	x := loadIndex(root)
-	name, current, doc, err := x.load(reference)
+	x := newIndex(root)
+	name, current, doc, err := loadIssue(x, reference)
 	if err != nil {
 		return "", err
 	}
 	if state == "" {
-		state = current.state
+		state = current.State
 	}
-	if o.reopen && (current.state != "closed" || state == "closed") {
-		return "", fmt.Errorf("--reopen moves a closed issue back to open or in-progress. Issue '%s' is %s.", name, current.state)
+	if o.reopen && (current.State != "closed" || state == "closed") {
+		return "", fmt.Errorf("--reopen moves a closed issue back to open or in-progress. Issue '%s' is %s.", name, current.State)
 	}
-	if current.state == "closed" && state != "closed" && !o.reopen {
+	if current.State == "closed" && state != "closed" && !o.reopen {
 		return "", fmt.Errorf("Issue '%s' is closed, and a closed issue stays closed. For more work, create a new issue and link to [[%s]]. If the close was a mistake, reopen it with: sisyphus update %s %s --reopen", name, name, name, state)
 	}
 	if o.reopen {
@@ -338,13 +315,13 @@ func updateIssue(root, reference, state string, o updateOptions, warnings io.Wri
 	if err := checkOpenWorkFields(state, o.owner, o.bookmark); err != nil {
 		return "", err
 	}
-	starts := state == "in-progress" && current.state != "in-progress"
+	starts := state == "in-progress" && current.State != "in-progress"
 	if (starts || o.start) && o.owner == nil {
 		if owner := environmentOwner(); owner != "" {
 			o.owner = &owner
 		}
 	}
-	if err := checkClaim(name, current.state, state, doc.Get("owner"), o, warnings); err != nil {
+	if err := checkClaim(name, current.State, state, doc.Get("owner"), o, warnings); err != nil {
 		return "", err
 	}
 	// A claim also tells the other workspaces of the repo (see claimStore).
@@ -355,13 +332,13 @@ func updateIssue(root, reference, state string, o updateOptions, warnings io.Wri
 			return "", err
 		}
 	}
-	if recorded := doc.Get("state"); recorded != current.state {
-		warn(warnings, fmt.Sprintf("The issue was in issues/%s/ but its state field was '%s'. The update corrects both.", current.state, recorded))
+	if recorded := doc.Get("state"); recorded != current.State {
+		warn(warnings, fmt.Sprintf("The issue was in issues/%s/ but its state field was '%s'. The update corrects both.", current.State, recorded))
 	}
 
 	// When the state does not change and no --resolution is given, the resolution and the closed
 	// date stay: applyState would reset an abandoned issue to completed, and its closed date to today.
-	if keep := state == current.state && o.resolution == "" && doc.Get("state") == state; !keep {
+	if keep := state == current.State && o.resolution == "" && doc.Get("state") == state; !keep {
 		applyState(doc, state, resolution)
 	}
 	if state == "open" {
@@ -444,7 +421,7 @@ func updateIssue(root, reference, state string, o updateOptions, warnings io.Wri
 			return "", err
 		}
 	}
-	if state == "closed" && current.state != "closed" {
+	if state == "closed" && current.State != "closed" {
 		var open []string
 		for _, sub := range subIssues(x, name) {
 			if sub.state != "closed" {
@@ -468,8 +445,8 @@ func updateIssue(root, reference, state string, o updateOptions, warnings io.Wri
 		}
 	}
 
-	destination := issuePath(root, state, name)
-	if err := saveIssue(root, doc, current.path, destination); err != nil {
+	destination := issues.FilePath(root, state, name)
+	if err := saveIssue(root, doc, current.Path, destination); err != nil {
 		return "", err
 	}
 	if claiming {
@@ -477,7 +454,7 @@ func updateIssue(root, reference, state string, o updateOptions, warnings io.Wri
 			return "", err
 		}
 	}
-	if state != "in-progress" && current.state == "in-progress" {
+	if state != "in-progress" && current.State == "in-progress" {
 		releaseIssue(claims, name, warnings)
 	}
 	return relative(root, destination), nil
@@ -508,8 +485,8 @@ func checkClaim(name, currentState, state, owner string, o updateOptions, warnin
 }
 
 func setParent(root, reference string, parent *string, warnings io.Writer) (string, error) {
-	x := loadIndex(root)
-	name, issue, doc, err := x.load(reference)
+	x := newIndex(root)
+	name, issue, doc, err := loadIssue(x, reference)
 	if err != nil {
 		return "", err
 	}
@@ -520,15 +497,15 @@ func setParent(root, reference string, parent *string, warnings io.Writer) (stri
 		}
 	}
 	doc.Set("parent", value)
-	if err := doc.Save(issue.path); err != nil {
+	if err := doc.Save(issue.Path); err != nil {
 		return "", err
 	}
-	return relative(root, issue.path), nil
+	return relative(root, issue.Path), nil
 }
 
 func setRemote(root, reference string, remote *string, warnings io.Writer) (string, error) {
-	x := loadIndex(root)
-	_, issue, doc, err := x.load(reference)
+	x := newIndex(root)
+	_, issue, doc, err := loadIssue(x, reference)
 	if err != nil {
 		return "", err
 	}
@@ -539,28 +516,28 @@ func setRemote(root, reference string, remote *string, warnings io.Writer) (stri
 		}
 	}
 	doc.Set("remote", value)
-	if err := doc.Save(issue.path); err != nil {
+	if err := doc.Save(issue.Path); err != nil {
 		return "", err
 	}
-	return relative(root, issue.path), nil
+	return relative(root, issue.Path), nil
 }
 
 // editSection replaces the text of the section named heading in an issue's body, or with appendText adds
 // text at the end of the section. An append to a section that holds only the template placeholder
 // replaces the placeholder.
 func editSection(root, reference, heading, text string, appendText bool) (string, error) {
-	x := loadIndex(root)
-	name, issue, doc, err := x.load(reference)
+	x := newIndex(root)
+	name, issue, doc, err := loadIssue(x, reference)
 	if err != nil {
 		return "", err
 	}
 	if err := setSection(doc, name, heading, text, appendText); err != nil {
 		return "", err
 	}
-	if err := doc.Save(issue.path); err != nil {
+	if err := doc.Save(issue.Path); err != nil {
 		return "", err
 	}
-	return relative(root, issue.path), nil
+	return relative(root, issue.Path), nil
 }
 
 // setSection replaces the text of the section named heading in the body of doc, or with appendText
@@ -662,22 +639,22 @@ func applyState(doc *issuefile.Document, state, resolution string) {
 	doc.Set("closed", closed)
 }
 
-func parentValueFor(x *issueIndex, reference, child string, warnings io.Writer) (string, error) {
-	if issueName(reference) == "" {
+func parentValueFor(x *issues.Index, reference, child string, warnings io.Writer) (string, error) {
+	if issues.Name(reference) == "" {
 		return "", fmt.Errorf("'%s' does not name an issue.", reference)
 	}
-	match, found, err := x.match(issueName(reference))
+	match, found, err := x.Match(issues.Name(reference))
 	if err != nil {
 		return "", err
 	}
 	if !found {
-		return "", fmt.Errorf("The parent issue '%s' does not exist in %s.", issueName(reference), stateDirectoryList)
+		return "", fmt.Errorf("The parent issue '%s' does not exist in %s.", issues.Name(reference), stateDirectoryList)
 	}
-	parent := match.name
+	parent := match.Name
 	if parent == child {
 		return "", fmt.Errorf("Issue '%s' cannot be its own parent.", child)
 	}
-	if match.state == "closed" {
+	if match.State == "closed" {
 		warn(warnings, fmt.Sprintf("The parent issue '%s' is closed.", parent))
 	}
 
@@ -692,16 +669,16 @@ func parentValueFor(x *issueIndex, reference, child string, warnings io.Writer) 
 }
 
 // parentName returns the full name of the parent of the issue name, or "" when it has none.
-func parentName(x *issueIndex, name string) string {
-	match, found, err := x.match(name)
+func parentName(x *issues.Index, name string) string {
+	match, found, err := x.Match(name)
 	if err != nil || !found {
 		return ""
 	}
-	doc, err := x.header(match)
+	doc, err := x.Header(match)
 	if err != nil {
 		return ""
 	}
-	return x.canonical(doc.Get("parent"))
+	return x.Canonical(doc.Get("parent"))
 }
 
 type subIssue struct {
@@ -709,60 +686,39 @@ type subIssue struct {
 	state string
 }
 
-func subIssues(x *issueIndex, name string) []subIssue {
+func subIssues(x *issues.Index, name string) []subIssue {
 	var result []subIssue
-	x.preload(x.all(), false)
-	for _, issue := range x.all() {
-		doc, err := x.header(issue)
-		if err != nil || x.canonical(doc.Get("parent")) != name {
+	x.Preload(x.All(), false)
+	for _, issue := range x.All() {
+		doc, err := x.Header(issue)
+		if err != nil || x.Canonical(doc.Get("parent")) != name {
 			continue
 		}
-		result = append(result, subIssue{name: issue.name, state: issue.state})
+		result = append(result, subIssue{name: issue.Name, state: issue.State})
 	}
 	return result
 }
 
-// parseDependsOn reads a depends-on frontmatter value, for example `["[[a]]", "[[b]]"]`, into issue
-// names, for example ["a", "b"].
-func parseDependsOn(value string) []string {
-	var names []string
-	for _, item := range issuefile.ParseList(value) {
-		if name := issueName(issuefile.Unquote(item)); name != "" {
-			names = append(names, name)
-		}
-	}
-	return names
-}
-
-// formatDependsOn writes issue names back as a depends-on frontmatter value of quoted wikilinks.
-func formatDependsOn(names []string) string {
-	items := make([]string, len(names))
-	for i, name := range names {
-		items[i] = issuefile.Quote("[[" + name + "]]")
-	}
-	return issuefile.FormatList(items)
-}
-
 func setDependsOn(root, reference string, blocking *string, clear bool, warnings io.Writer) (string, error) {
-	x := loadIndex(root)
-	name, issue, doc, err := x.load(reference)
+	x := newIndex(root)
+	name, issue, doc, err := loadIssue(x, reference)
 	if err != nil {
 		return "", err
 	}
-	current := parseDependsOn(doc.Get("depends-on"))
+	current := issues.ParseDependsOn(doc.Get("depends-on"))
 	switch {
 	case blocking == nil: // clear is guaranteed true by the caller: clear every dependency
 		current = nil
 	case clear:
-		target := x.canonical(*blocking)
-		kept := slices.DeleteFunc(slices.Clone(current), func(n string) bool { return x.canonical(n) == target })
+		target := x.Canonical(*blocking)
+		kept := slices.DeleteFunc(slices.Clone(current), func(n string) bool { return x.Canonical(n) == target })
 		if len(kept) == len(current) {
 			has := "no dependencies"
 			if len(current) > 0 {
 				has = "these dependencies: " + strings.Join(current, ", ")
 			}
-			warn(warnings, fmt.Sprintf("Issue '%s' does not depend on '%s', so nothing was removed. It has %s.", name, issueName(*blocking), has))
-			return relative(root, issue.path), nil
+			warn(warnings, fmt.Sprintf("Issue '%s' does not depend on '%s', so nothing was removed. It has %s.", name, issues.Name(*blocking), has))
+			return relative(root, issue.Path), nil
 		}
 		current = kept
 	default:
@@ -774,42 +730,42 @@ func setDependsOn(root, reference string, blocking *string, clear bool, warnings
 			current = append(current, added)
 		}
 	}
-	doc.Set("depends-on", formatDependsOn(current))
-	if err := doc.Save(issue.path); err != nil {
+	doc.Set("depends-on", issues.FormatDependsOn(current))
+	if err := doc.Save(issue.Path); err != nil {
 		return "", err
 	}
-	return relative(root, issue.path), nil
+	return relative(root, issue.Path), nil
 }
 
 // dependsOnValueFor validates that child can depend on reference: it must name an existing issue,
 // not be child itself, and not already (directly or transitively) depend on child, which would form
 // a cycle.
-func dependsOnValueFor(x *issueIndex, reference, child string, warnings io.Writer) (string, error) {
-	if issueName(reference) == "" {
+func dependsOnValueFor(x *issues.Index, reference, child string, warnings io.Writer) (string, error) {
+	if issues.Name(reference) == "" {
 		return "", fmt.Errorf("'%s' does not name an issue.", reference)
 	}
-	match, found, err := x.match(issueName(reference))
+	match, found, err := x.Match(issues.Name(reference))
 	if err != nil {
 		return "", err
 	}
 	if !found {
-		return "", fmt.Errorf("The issue '%s' does not exist in %s.", issueName(reference), stateDirectoryList)
+		return "", fmt.Errorf("The issue '%s' does not exist in %s.", issues.Name(reference), stateDirectoryList)
 	}
-	blocking := match.name
+	blocking := match.Name
 	if blocking == child {
 		return "", fmt.Errorf("Issue '%s' cannot depend on itself.", child)
 	}
 	if dependsOnReaches(x, blocking, child, map[string]bool{}) {
 		return "", fmt.Errorf("Issue '%s' already depends on '%s'. Adding this dependency would create a cycle.", blocking, child)
 	}
-	if match.state == "closed" {
+	if match.State == "closed" {
 		warn(warnings, fmt.Sprintf("The issue '%s' is closed.", blocking))
 	}
 	return blocking, nil
 }
 
 // dependsOnReaches reports whether target is reachable from start by following depends-on edges.
-func dependsOnReaches(x *issueIndex, start, target string, seen map[string]bool) bool {
+func dependsOnReaches(x *issues.Index, start, target string, seen map[string]bool) bool {
 	if start == target {
 		return true
 	}
@@ -817,16 +773,16 @@ func dependsOnReaches(x *issueIndex, start, target string, seen map[string]bool)
 		return false
 	}
 	seen[start] = true
-	match, found, err := x.match(start)
+	match, found, err := x.Match(start)
 	if err != nil || !found {
 		return false
 	}
-	doc, err := x.header(match)
+	doc, err := x.Header(match)
 	if err != nil {
 		return false
 	}
-	for _, next := range parseDependsOn(doc.Get("depends-on")) {
-		if dependsOnReaches(x, x.canonical(next), target, seen) {
+	for _, next := range issues.ParseDependsOn(doc.Get("depends-on")) {
+		if dependsOnReaches(x, x.Canonical(next), target, seen) {
 			return true
 		}
 	}
@@ -834,23 +790,19 @@ func dependsOnReaches(x *issueIndex, start, target string, seen map[string]bool)
 }
 
 // dependents returns every issue whose depends-on list includes name.
-func dependents(x *issueIndex, name string) []subIssue {
+func dependents(x *issues.Index, name string) []subIssue {
 	var result []subIssue
-	x.preload(x.all(), false)
-	for _, issue := range x.all() {
-		doc, err := x.header(issue)
+	x.Preload(x.All(), false)
+	for _, issue := range x.All() {
+		doc, err := x.Header(issue)
 		if err != nil {
 			continue
 		}
-		if slices.ContainsFunc(parseDependsOn(doc.Get("depends-on")), func(dep string) bool { return x.canonical(dep) == name }) {
-			result = append(result, subIssue{name: issue.name, state: issue.state})
+		if slices.ContainsFunc(issues.ParseDependsOn(doc.Get("depends-on")), func(dep string) bool { return x.Canonical(dep) == name }) {
+			result = append(result, subIssue{name: issue.Name, state: issue.State})
 		}
 	}
 	return result
-}
-
-func issuePath(root, state, name string) string {
-	return filepath.Join(root, "issues", state, filepath.FromSlash(name)+".md")
 }
 
 // nameClashes returns every Markdown file in the repo (sorted, relative to root) whose name without
@@ -1089,26 +1041,26 @@ func resolveResolution(state, resolution string) string {
 // any other value with "/" is a bookmark, written as it is. A wikilink, or a value without "/", that
 // names no issue is still written, as a wikilink, with a warning: it may name an issue that was
 // removed on purpose, but it is more often a typo.
-func deferredValue(x *issueIndex, reference string, warnings io.Writer) (string, error) {
+func deferredValue(x *issues.Index, reference string, warnings io.Writer) (string, error) {
 	r := strings.TrimSpace(reference)
 	explicitLink := strings.HasPrefix(r, "[[")
-	match, found, err := x.match(issueName(r))
+	match, found, err := x.Match(issues.Name(r))
 	if err != nil {
 		return "", err
 	}
 	switch {
 	case found && !explicitLink:
-		return issuefile.Quote("[[" + match.name + "]]"), nil
+		return issuefile.Quote("[[" + match.Name + "]]"), nil
 	case found:
 		return issuefile.Quote(r), nil
 	case strings.Contains(r, "/") && !explicitLink:
 		return issuefile.Quote(r), nil
 	}
-	warn(warnings, fmt.Sprintf("--deferred-from names no issue: '%s'. It is written as the link [[%s]]. A bookmark must contain '/'.", issueName(r), issueName(r)))
+	warn(warnings, fmt.Sprintf("--deferred-from names no issue: '%s'. It is written as the link [[%s]]. A bookmark must contain '/'.", issues.Name(r), issues.Name(r)))
 	if explicitLink {
 		return issuefile.Quote(r), nil
 	}
-	return issuefile.Quote("[[" + issueName(r) + "]]"), nil
+	return issuefile.Quote("[[" + issues.Name(r) + "]]"), nil
 }
 
 func capitalize(text string) string {
@@ -1173,7 +1125,7 @@ func newIssueView(name string, doc *issuefile.Document, all bool) issueView {
 		Workspaces:   issuefile.ParseList(doc.Get("workspaces")),
 		DeferredFrom: doc.Get("deferred-from"),
 		Parent:       doc.Get("parent"),
-		DependsOn:    parseDependsOn(doc.Get("depends-on")),
+		DependsOn:    issues.ParseDependsOn(doc.Get("depends-on")),
 		Remote:       doc.Get("remote"),
 		Metadata:     issuefile.ParseMetadata(doc.Get("metadata")),
 		Body:         strings.Join(body, "\n"),

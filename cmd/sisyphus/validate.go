@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/runewake2/sisyphus/internal/issuefile"
+	"github.com/runewake2/sisyphus/internal/issues"
 )
 
 // keyPrefix reports whether line starts like a frontmatter field: a key of letters, "_" or "-",
@@ -21,7 +22,7 @@ func keyPrefix(line string) bool {
 // lines that sisyphus cannot read as one "key: value" field, values that open a quote, a list, or a
 // map and do not close it, a state field that does not match the state directory, and enum fields
 // with a value that is not valid. It does not check relationships or wikilinks; sisyphus lint does.
-func issueProblems(issue issueFile, doc *issuefile.Document) []string {
+func issueProblems(issue issues.File, doc *issuefile.Document) []string {
 	var problems []string
 	for _, line := range doc.Front {
 		trimmed := strings.TrimSpace(line)
@@ -41,8 +42,8 @@ func issueProblems(issue issueFile, doc *issuefile.Document) []string {
 			problems = append(problems, fmt.Sprintf("the value of '%s' %s", f.Key, problem))
 		}
 	}
-	if recorded := doc.Get("state"); recorded != issue.state {
-		problems = append(problems, fmt.Sprintf("its state field is '%s', but it is in issues/%s/", recorded, issue.state))
+	if recorded := doc.Get("state"); recorded != issue.State {
+		problems = append(problems, fmt.Sprintf("its state field is '%s', but it is in issues/%s/", recorded, issue.State))
 	}
 	for _, field := range []struct {
 		key     string
@@ -93,11 +94,11 @@ func valueProblem(value string) string {
 
 // warnIssueProblems writes one warning for an issue file that has problems, or that sisyphus cannot
 // read at all. warnings can be nil, which means no warnings.
-func warnIssueProblems(x *issueIndex, issue issueFile, doc *issuefile.Document, err error, warnings io.Writer) {
+func warnIssueProblems(x *issues.Index, issue issues.File, doc *issuefile.Document, err error, warnings io.Writer) {
 	if warnings == nil {
 		return
 	}
-	path := relative(x.root, issue.path)
+	path := relative(x.Root, issue.Path)
 	if err != nil {
 		warn(warnings, fmt.Sprintf("%s cannot be read: %s", path, err))
 		return

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/runewake2/sisyphus/internal/issuefile"
+	"github.com/runewake2/sisyphus/internal/issues"
 	"github.com/runewake2/sisyphus/internal/wikilink"
 	"github.com/spf13/cobra"
 )
@@ -33,33 +34,33 @@ type renamePlan struct {
 	contents map[string]string
 	name     string
 	newName  string
-	issue    issueFile
+	issue    issues.File
 }
 
 // planRename checks a rename of the issue reference to newName, and finds every link to change. It
 // changes nothing.
 func planRename(root, reference, newName string, warnings io.Writer) (renamePlan, error) {
 	newName = strings.Trim(trimMarkdownExtension(strings.ReplaceAll(newName, `\`, "/")), "/")
-	x := loadIndex(root)
-	name, issue, _, err := x.load(reference)
+	x := newIndex(root)
+	name, issue, _, err := loadIssue(x, reference)
 	if err != nil {
 		return renamePlan{}, err
 	}
 	if newName == name {
 		return renamePlan{}, fmt.Errorf("Issue '%s' already has the name '%s'.", name, newName)
 	}
-	if !validName(newName) {
+	if !issues.ValidName(newName) {
 		return renamePlan{}, fmt.Errorf("Invalid issue name '%s'. Use 2-6 lowercase words in kebab-case, for example fix-login-bug, optionally below kebab-case directories, for example web/fix-login-bug.", newName)
 	}
-	if existing := x.exactOf(newName); len(existing) > 0 {
-		return renamePlan{}, fmt.Errorf("Issue '%s' already exists: %s.", newName, relative(root, existing[0].path))
+	if existing := x.Exact(newName); len(existing) > 0 {
+		return renamePlan{}, fmt.Errorf("Issue '%s' already exists: %s.", newName, relative(root, existing[0].Path))
 	}
 	if c, ok := openClaims(root).claimedElsewhere(name); ok {
 		return renamePlan{}, fmt.Errorf("Issue '%s' is in progress in another workspace, %s, owned by %s. Its work still uses the old name, so rename the issue after that work merges.", name, openClaims(root).display(c.Workspace), describeOwner(c.Owner))
 	}
-	destination := issuePath(root, issue.state, newName)
+	destination := issues.FilePath(root, issue.State, newName)
 	plan := renamePlan{
-		From:     relative(root, issue.path),
+		From:     relative(root, issue.Path),
 		To:       relative(root, destination),
 		Links:    []linkChange{},
 		contents: map[string]string{},
@@ -74,7 +75,7 @@ func planRename(root, reference, newName string, warnings io.Writer) (renamePlan
 	newBase := strings.ToLower(baseName(newName))
 	var clashes []string
 	for _, c := range candidates.All() {
-		if c.File != issue.path && hasSuffixFold(c.Relative, ".md") && strings.ToLower(trimMarkdownExtension(filepath.Base(c.Relative))) == newBase {
+		if c.File != issue.Path && hasSuffixFold(c.Relative, ".md") && strings.ToLower(trimMarkdownExtension(filepath.Base(c.Relative))) == newBase {
 			clashes = append(clashes, c.Relative)
 		}
 	}
@@ -92,7 +93,7 @@ func planRename(root, reference, newName string, warnings io.Writer) (renamePlan
 		}
 		changed, changes := wikilink.Rewrite(string(content), func(target string, inFrontmatter bool) (string, bool) {
 			matches := candidates.Match(target, false)
-			if len(matches) != 1 || matches[0].File != issue.path {
+			if len(matches) != 1 || matches[0].File != issue.Path {
 				return "", false
 			}
 			switch {
@@ -138,18 +139,18 @@ func renameIssue(root, reference, newName string, warnings io.Writer) (string, e
 
 func applyRename(root string, plan renamePlan) error {
 	// The renamed issue first, so that its links are right when it moves.
-	if content, ok := plan.contents[plan.issue.path]; ok {
-		if err := issuefile.WriteFileAtomically(plan.issue.path, []byte(content)); err != nil {
+	if content, ok := plan.contents[plan.issue.Path]; ok {
+		if err := issuefile.WriteFileAtomically(plan.issue.Path, []byte(content)); err != nil {
 			return err
 		}
 	}
 	destination := filepath.Join(root, filepath.FromSlash(plan.To))
-	if err := moveIssueFile(root, plan.issue.path, destination); err != nil {
+	if err := moveIssueFile(root, plan.issue.Path, destination); err != nil {
 		return err
 	}
 	var failed []string
 	for file, content := range plan.contents {
-		if file == plan.issue.path {
+		if file == plan.issue.Path {
 			continue
 		}
 		if err := issuefile.WriteFileAtomically(file, []byte(content)); err != nil {

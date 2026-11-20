@@ -8,6 +8,7 @@ import (
 
 	"github.com/runewake2/sisyphus/internal/checks"
 	"github.com/runewake2/sisyphus/internal/issuefile"
+	"github.com/runewake2/sisyphus/internal/issues"
 )
 
 // lintProblem is one problem that sisyphus lint found: the file (relative to the repo root), the
@@ -39,7 +40,7 @@ type lintResult struct {
 // is valid (parseCriteria). For each Markdown file: every
 // wikilink resolves to one file, and to an existing heading when it names one.
 func lintRepo(root string) lintResult {
-	x := loadIndex(root)
+	x := newIndex(root)
 	var problems []lintProblem
 	add := func(file string, line int, format string, args ...any) {
 		problems = append(problems, lintProblem{File: file, Line: line, Problem: fmt.Sprintf(format, args...)})
@@ -50,10 +51,10 @@ func lintRepo(root string) lintResult {
 	dependencies := map[string][]string{}
 	// Read each issue in full once: the issue checks use the frontmatter, and the link check below uses
 	// the same lines instead of reading the file again.
-	x.preload(x.all(), true)
-	for _, issue := range x.all() {
-		file := relative(root, issue.path)
-		doc, err := x.document(issue)
+	x.Preload(x.All(), true)
+	for _, issue := range x.All() {
+		file := relative(root, issue.Path)
+		doc, err := x.Document(issue)
 		if err != nil {
 			add(file, 0, "the file cannot be read: %s", err)
 			continue
@@ -65,22 +66,22 @@ func lintRepo(root string) lintResult {
 		for _, p := range criteriaProblems {
 			add(file, fileLine(doc, p.Line), "%s", p.Message)
 		}
-		if copies := x.exactOf(issue.name); len(copies) > 1 && copies[0].path == issue.path {
+		if copies := x.Exact(issue.Name); len(copies) > 1 && copies[0].Path == issue.Path {
 			var paths []string
 			for _, c := range copies {
-				paths = append(paths, relative(root, c.path))
+				paths = append(paths, relative(root, c.Path))
 			}
-			add(file, 0, "the issue '%s' is in more than one state directory: %s", issue.name, strings.Join(paths, ", "))
+			add(file, 0, "the issue '%s' is in more than one state directory: %s", issue.Name, strings.Join(paths, ", "))
 		}
 		if err := validateTags(doc.Get("tags")); err != nil {
 			add(file, 0, "%s", strings.TrimSuffix(lowerFirst(err.Error()), "."))
 		}
 		report := func(format string, args ...any) { add(file, 0, format, args...) }
-		files[issue.name] = file
+		files[issue.Name] = file
 		if parent := lintParent(x, doc, report); parent != "" {
-			parents[issue.name] = parent
+			parents[issue.Name] = parent
 		}
-		dependencies[issue.name] = lintDependsOn(x, issue, doc, report)
+		dependencies[issue.Name] = lintDependsOn(x, issue, doc, report)
 	}
 	// One pass each over the whole graph finds every cycle, and reports it once, on the file of its
 	// first issue. A search from every issue would be quadratic on a long chain.
@@ -100,8 +101,8 @@ func lintRepo(root string) lintResult {
 		}
 		documents++
 		var rows []linkRow
-		if loaded, ok := x.docs[c.File]; ok && loaded.err == nil && !loaded.doc.HeaderOnly() {
-			rows = checker.rowsOf(c.File, loaded.doc.Lines(), false)
+		if doc, ok := x.Cached(c.File); ok {
+			rows = checker.rowsOf(c.File, doc.Lines(), false)
 		} else {
 			var err error
 			if rows, err = checker.rows(c.File, false); err != nil {
@@ -134,17 +135,17 @@ func lintRepo(root string) lintResult {
 	if problems == nil {
 		problems = []lintProblem{}
 	}
-	return lintResult{Issues: len(x.all()), Documents: documents, Problems: problems}
+	return lintResult{Issues: len(x.All()), Documents: documents, Problems: problems}
 }
 
 // lintParent reports a parent that does not name one existing issue, and returns the full name of the
 // parent that it names, or "" when there is none. Cycles are found later, for the whole graph.
-func lintParent(x *issueIndex, doc *issuefile.Document, report func(string, ...any)) string {
+func lintParent(x *issues.Index, doc *issuefile.Document, report func(string, ...any)) string {
 	value := doc.Get("parent")
 	if value == "" {
 		return ""
 	}
-	match, found, err := x.match(issueName(value))
+	match, found, err := x.Match(issues.Name(value))
 	switch {
 	case err != nil:
 		report("its parent %s: %s", value, lowerFirst(strings.TrimSuffix(err.Error(), ".")))
@@ -153,24 +154,24 @@ func lintParent(x *issueIndex, doc *issuefile.Document, report func(string, ...a
 		report("its parent %s does not exist", value)
 		return ""
 	}
-	return match.name
+	return match.Name
 }
 
 // lintDependsOn reports a depends-on entry that does not name one existing issue, and a dependency
 // on the issue itself, and returns the full names of the other issues that the entries name.
-func lintDependsOn(x *issueIndex, issue issueFile, doc *issuefile.Document, report func(string, ...any)) []string {
+func lintDependsOn(x *issues.Index, issue issues.File, doc *issuefile.Document, report func(string, ...any)) []string {
 	var names []string
-	for _, dependency := range parseDependsOn(doc.Get("depends-on")) {
-		match, found, err := x.match(dependency)
+	for _, dependency := range issues.ParseDependsOn(doc.Get("depends-on")) {
+		match, found, err := x.Match(dependency)
 		switch {
 		case err != nil:
 			report("its depends-on entry '%s': %s", dependency, lowerFirst(strings.TrimSuffix(err.Error(), ".")))
 		case !found:
 			report("its depends-on entry '%s' does not exist", dependency)
-		case match.name == issue.name:
+		case match.Name == issue.Name:
 			report("it depends on itself")
 		default:
-			names = append(names, match.name)
+			names = append(names, match.Name)
 		}
 	}
 	return names

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/runewake2/sisyphus/internal/issues"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
@@ -39,17 +40,17 @@ func editInEditor(cmd *cobra.Command, findRoot func() (string, error), reference
 	if err != nil {
 		return err
 	}
-	x := loadIndex(root)
-	issue, err := x.find(issueName(reference))
+	x := newIndex(root)
+	issue, err := findIssue(x, issues.Name(reference))
 	if err != nil {
 		return err
 	}
-	run := exec.Command(editor[0], append(editor[1:], issue.path)...)
+	run := exec.Command(editor[0], append(editor[1:], issue.Path)...)
 	run.Stdin, run.Stdout, run.Stderr = cmd.InOrStdin(), cmd.OutOrStdout(), cmd.ErrOrStderr()
 	if err := run.Run(); err != nil {
 		return fmt.Errorf("The editor %q failed: %w", strings.Join(editor, " "), err)
 	}
-	doc, err := loadDocument(issue.path)
+	doc, err := loadDocument(issue.Path)
 	warnIssueProblems(x, issue, doc, err, cmd.ErrOrStderr())
 	return nil
 }

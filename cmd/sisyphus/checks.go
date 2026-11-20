@@ -150,21 +150,21 @@ type runChecksOptions struct {
 // runChecks runs the selected checks of the issue reference in order, and sets the checkbox of each
 // to its result. It holds the lock of the repo only to write, because a check can run for minutes.
 func runChecks(ctx context.Context, root, reference string, o runChecksOptions, progress io.Writer) (checksReport, error) {
-	x := loadIndex(root)
-	name, issue, doc, err := x.load(reference)
+	x := newIndex(root)
+	name, issue, doc, err := loadIssue(x, reference)
 	if err != nil {
 		return checksReport{}, err
 	}
 	criteria, scripts, problems := checks.Parse(doc.Body)
 	if len(problems) > 0 {
 		p := problems[0]
-		return checksReport{}, fmt.Errorf("%s:%d: %s. Fix the line, then run the checks again.", relative(root, issue.path), fileLine(doc, p.Line), p.Message)
+		return checksReport{}, fmt.Errorf("%s:%d: %s. Fix the line, then run the checks again.", relative(root, issue.Path), fileLine(doc, p.Line), p.Message)
 	}
 	selected, err := selectChecks(criteria, scripts, o)
 	if err != nil {
 		return checksReport{}, err
 	}
-	report := checksReport{Name: name, Path: relative(root, issue.path), Checks: []checkResult{}, ManualCriteria: []manualCriterion{}}
+	report := checksReport{Name: name, Path: relative(root, issue.Path), Checks: []checkResult{}, ManualCriteria: []manualCriterion{}}
 	report.Dir, err = checkDir(root, o.dir, issuefile.ParseMetadata(doc.Get("metadata")))
 	if err != nil {
 		return checksReport{}, err
@@ -292,7 +292,7 @@ func writeCheckResults(root, name string, results []checkResult, date string) (s
 		return "", err
 	}
 	defer unlock()
-	_, issue, doc, err := loadIndex(root).load(name)
+	_, issue, doc, err := loadIssue(newIndex(root), name)
 	if err != nil {
 		return "", err
 	}
@@ -319,10 +319,10 @@ func writeCheckResults(root, name string, results []checkResult, date string) (s
 			doc.Body[line] = checks.CheckedLine(doc.Body[line], result.Status == "pass", date)
 		}
 	}
-	if err := doc.Save(issue.path); err != nil {
+	if err := doc.Save(issue.Path); err != nil {
 		return "", err
 	}
-	return relative(root, issue.path), nil
+	return relative(root, issue.Path), nil
 }
 
 // checkDir returns the working directory of the checks: --dir relative to the working directory of

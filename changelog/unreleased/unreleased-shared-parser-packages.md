@@ -23,6 +23,10 @@ internal packages, so that the dash and hephaestus can use the same rules.
 - `internal/checks`: `Parse`, `ParseCriteria`, `ParseScripts`, `ReadResults`, `CheckedLine`,
   `CodeSpan`, `Languages`, and the types `Criterion`, `Script`, `Results`, and `Problem`.
   `run-checks` keeps the runner, and a test keeps its interpreters and `Languages` the same.
+- `internal/issues`: the `Index` of a tracker (`NewIndex`, `All`, `Exact`, `Matches`, `Match`,
+  `Canonical`, `Document`, `Header`, `Cached`, `Preload`, and a `Trace` hook), `File`, `States`,
+  `Name`, `ValidName`, `FilePath`, `ParseDependsOn`, and `FormatDependsOn`, and the rules
+  `OpenDependencies`, `IsBlocked`, and `ParentsWithOpenSubIssues`.
 - `cmd/sisyphus`: uses the packages. The tests of the parser are in their packages.
 
 ## Decisions
@@ -32,7 +36,8 @@ internal packages, so that the dash and hephaestus can use the same rules.
 ## Issues
 
 - Started [[share-parser-libraries]].
-- Closed [[markdown-and-issuefile-packages]], [[wikilink-package]], and [[checks-package]].
+- Closed [[markdown-and-issuefile-packages]], [[wikilink-package]], [[checks-package]], and
+  [[issues-index-package]].
 
 ## Notes
 
