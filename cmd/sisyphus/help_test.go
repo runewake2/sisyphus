@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/runewake2/sisyphus/internal/markdown"
+	"github.com/runewake2/sisyphus/internal/wikilink"
 	"github.com/spf13/pflag"
 )
 
@@ -101,8 +102,8 @@ func TestReadmeLinksWorkOnGitHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := markdown.SplitLines(string(content))
-	for _, link := range wikilinks(lines) {
-		t.Errorf("README.md:%d: the wikilink %s does not render on GitHub; use a Markdown link", link.line, link.link)
+	for _, link := range wikilink.Find(lines) {
+		t.Errorf("README.md:%d: the wikilink %s does not render on GitHub; use a Markdown link", link.Line, link.Link)
 	}
 	markdownLink := regexp.MustCompile(`\]\(([^)#]+)(#[^)]*)?\)`)
 	for _, index := range markdown.OutsideCodeFences(lines) {

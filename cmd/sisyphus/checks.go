@@ -21,6 +21,7 @@ import (
 
 	"github.com/runewake2/sisyphus/internal/issuefile"
 	"github.com/runewake2/sisyphus/internal/markdown"
+	"github.com/runewake2/sisyphus/internal/wikilink"
 	"github.com/spf13/cobra"
 )
 
@@ -122,7 +123,7 @@ func withoutResultFields(text string, found func(name, value string)) string {
 		}
 		return resultField.ReplaceAllString(part, "")
 	}
-	for _, span := range inlineCodePattern.FindAllStringIndex(text, -1) {
+	for _, span := range wikilink.InlineCodePattern.FindAllStringIndex(text, -1) {
 		b.WriteString(remove(text[last:span[0]]))
 		b.WriteString(text[span[0]:span[1]])
 		last = span[1]

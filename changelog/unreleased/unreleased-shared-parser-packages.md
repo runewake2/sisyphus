@@ -17,6 +17,9 @@ internal packages, so that the dash and hephaestus can use the same rules.
 - `internal/issuefile`: `Document` with `Parse`, `Load`, `LoadHeader`, `Get`, `Set`, `Render`,
   `Lines`, and `Save`; `ParseField`, `Quote`, `Unquote`, `ParseList`, `FormatList`,
   `ParseMetadata`, `FormatMetadata`, and `WriteFileAtomically`.
+- `internal/wikilink`: `Parse`, `Target`, `Find`, `Rewrite`, `TrimMarkdownExtension`, and the `Set`
+  of candidate files with `Match`, `Lookup`, and `All`. `sisyphus rename` rewrites links with
+  `Rewrite`.
 - `cmd/sisyphus`: uses the packages. The tests of the parser are in their packages.
 
 ## Decisions
@@ -26,7 +29,7 @@ internal packages, so that the dash and hephaestus can use the same rules.
 ## Issues
 
 - Started [[share-parser-libraries]].
-- Closed [[markdown-and-issuefile-packages]].
+- Closed [[markdown-and-issuefile-packages]] and [[wikilink-package]].
 
 ## Notes
 

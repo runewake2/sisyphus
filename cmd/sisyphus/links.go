@@ -4,18 +4,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/runewake2/sisyphus/internal/markdown"
+	"github.com/runewake2/sisyphus/internal/wikilink"
 )
-
-type candidate struct {
-	file     string
-	relative string
-	keys     []string
-}
 
 type linkRow struct {
 	Line     int    `json:"line"`
@@ -24,50 +18,10 @@ type linkRow struct {
 	Resolved string `json:"resolved"`
 }
 
-type foundLink struct {
-	line int
-	link string
-	// inTable is true for a link in a row of a Markdown table.
-	inTable bool
-}
-
-// wikilink is a parsed link. sameFile is true for a link such as [[#Heading]], which points into its own document.
-type wikilink struct {
-	target   string
-	heading  string
-	sameFile bool
-}
-
-var (
-	wikilinkPattern   = regexp.MustCompile(`\[\[([^\[\]\r\n]+)\]\]`)
-	inlineCodePattern = regexp.MustCompile("`[^`]*`")
-)
-
-// parseLink accepts [[target#heading|text]], #name, or a bare target.
-func parseLink(reference string) wikilink {
-	r := strings.TrimSpace(reference)
-	if !strings.HasPrefix(r, "[[") && strings.HasPrefix(r, "#") {
-		r = r[1:]
-	}
-	r = strings.TrimPrefix(r, "[[")
-	r = strings.TrimSuffix(r, "]]")
-	r, _, _ = strings.Cut(r, "|")
-	target, heading, _ := strings.Cut(r, "#")
-	return wikilink{
-		target:   strings.TrimSpace(target),
-		heading:  strings.TrimSpace(heading),
-		sameFile: strings.HasPrefix(r, "#"),
-	}
-}
-
-func linkTarget(reference string) string {
-	return parseLink(reference).target
-}
-
 // issueName returns the issue name in reference: the link target without ".md". A path to an issue
 // file loses everything up to and including issues/<state>/, so that only the full name remains.
 func issueName(reference string) string {
-	target := trimMarkdownExtension(strings.Trim(strings.ReplaceAll(linkTarget(reference), `\`, "/"), "/"))
+	target := trimMarkdownExtension(strings.Trim(strings.ReplaceAll(wikilink.Target(reference), `\`, "/"), "/"))
 	target = strings.TrimPrefix(target, "./")
 	for _, state := range states {
 		marker := "issues/" + state + "/"
@@ -78,45 +32,12 @@ func issueName(reference string) string {
 	return target
 }
 
-// candidateSet is every file of the repo that a wikilink can point to, sorted by path, with maps that
-// find the files for a link target without a scan of every file.
-type candidateSet struct {
-	list []candidate
-	// exact maps a lowercase key (a path from the root, with or without ".md") to the indexes of the
-	// candidates that have it.
-	exact map[string][]int
-	// suffix maps the lowercase part of a key after each "/" to the indexes of the candidates whose key
-	// ends with "/" and that part, so that a target with "/" matches the end of a path.
-	suffix map[string][]int
-	// byRelative maps a path from the root to the index of its candidate.
-	byRelative map[string]int
-	// lookups counts the calls of matchTarget. The maps exact and suffix are built only after
-	// scanLookups calls: for a few links, one scan of the list costs less than building them.
-	lookups int
-}
-
-// scanLookups is the number of link lookups that scan the candidate list before the maps are built.
-const scanLookups = 64
-
 // repoCandidates finds every file that a wikilink of the tracker at root can point to: every file of
 // the working copy that holds root, as Obsidian does with a vault at the root of the repo. A tracker
 // below another one ("sisyphus init --nested") so resolves links to the documents of the whole repo.
 // Paths stay relative to root: a file outside it has a path that starts with "../".
-func repoCandidates(root string) *candidateSet {
-	set := &candidateSet{byRelative: map[string]int{}}
-	for _, file := range repoFiles(vaultRoot(root)) {
-		rel := relative(root, file)
-		keys := []string{rel}
-		if hasSuffixFold(rel, ".md") {
-			keys = append(keys, trimMarkdownExtension(rel))
-		}
-		set.list = append(set.list, candidate{file: file, relative: rel, keys: keys})
-	}
-	slices.SortFunc(set.list, func(a, b candidate) int { return strings.Compare(a.relative, b.relative) })
-	for i, c := range set.list {
-		set.byRelative[c.relative] = i
-	}
-	return set
+func repoCandidates(root string) *wikilink.Set {
+	return wikilink.NewSet(root, repoFiles(vaultRoot(root)))
 }
 
 // vaultRoot returns the directory whose files wikilinks resolve against: the root of the jj or git
@@ -133,97 +54,19 @@ func outside(relativePath string) bool {
 	return relativePath == ".." || strings.HasPrefix(relativePath, "../")
 }
 
-// buildMaps fills exact and suffix, for a command that looks up many links.
-func (set *candidateSet) buildMaps() {
-	set.exact, set.suffix = map[string][]int{}, map[string][]int{}
-	for i, c := range set.list {
-		for _, key := range c.keys {
-			lower := strings.ToLower(key)
-			set.exact[lower] = appendIndex(set.exact[lower], i)
-			for j := 0; j < len(lower); j++ {
-				if lower[j] == '/' {
-					set.suffix[lower[j+1:]] = appendIndex(set.suffix[lower[j+1:]], i)
-				}
-			}
-		}
-	}
-}
-
-// appendIndex appends i to indexes unless it is already the last one: the indexes of one candidate are
-// added together, so this keeps each candidate once.
-func appendIndex(indexes []int, i int) []int {
-	if n := len(indexes); n > 0 && indexes[n-1] == i {
-		return indexes
-	}
-	return append(indexes, i)
-}
-
-// scan finds the indexes of the candidates that target matches exactly and at the end of a path, with
-// one pass over the list, for a command that looks up only a few links.
-func (set *candidateSet) scan(target string) (exact, partial []int) {
-	suffix := "/" + target
-	for i, c := range set.list {
-		if slices.ContainsFunc(c.keys, func(key string) bool { return strings.EqualFold(key, target) }) {
-			exact = append(exact, i)
-		}
-		if slices.ContainsFunc(c.keys, func(key string) bool { return hasSuffixFold(key, suffix) }) {
-			partial = append(partial, i)
-		}
-	}
-	return exact, partial
-}
-
-// pick returns the candidates at indexes, in index order (the sorted order of paths).
-func (s *candidateSet) pick(indexes []int) []candidate {
-	result := make([]candidate, len(indexes))
-	for i, index := range indexes {
-		result[i] = s.list[index]
-	}
-	return result
-}
-
-// matchTarget follows Obsidian: match by file name, with or without ".md", in any directory.
-// A target with "/" matches the end of a path. An exact path from the repo root wins.
-func matchTarget(set *candidateSet, target string, all bool) []candidate {
-	target = strings.TrimLeft(target, "/")
-	if target == "" {
-		return nil
-	}
-	lower := strings.ToLower(target)
-	set.lookups++
-	if set.exact == nil && set.lookups > scanLookups {
-		set.buildMaps()
-	}
-	var exact, partial []int
-	if set.exact != nil {
-		exact, partial = set.exact[lower], set.suffix[lower]
-	} else {
-		exact, partial = set.scan(target)
-	}
-	if all {
-		merged := slices.Concat(exact, partial)
-		slices.Sort(merged)
-		return set.pick(slices.Compact(merged))
-	}
-	if len(exact) > 0 {
-		return set.pick(exact)
-	}
-	return set.pick(partial)
-}
-
 func resolveLink(root, link string, all, absolute bool) ([]string, error) {
-	target := linkTarget(link)
+	target := wikilink.Target(link)
 	if target == "" {
 		return nil, fmt.Errorf("'%s' does not contain a link target.", link)
 	}
-	matches := matchTarget(repoCandidates(root), target, all)
+	matches := repoCandidates(root).Match(target, all)
 	if len(matches) == 0 {
 		return nil, fmt.Errorf("No file matches '%s'.", link)
 	}
 	if !all && len(matches) > 1 {
 		return nil, fmt.Errorf(
 			"'%s' is ambiguous. It matches: %s. Add more of the path, for example [[%s]], or use --all.",
-			link, joinRelative(matches), trimMarkdownExtension(matches[0].relative))
+			link, joinRelative(matches), trimMarkdownExtension(matches[0].Relative))
 	}
 	return paths(matches, absolute), nil
 }
@@ -242,7 +85,7 @@ func listLinks(root, document string, absolute bool) (string, []linkRow, error) 
 // headings of each target file once, so that sisyphus lint can check every document cheaply.
 type linkChecker struct {
 	root       string
-	candidates *candidateSet
+	candidates *wikilink.Set
 	headingsOf map[string][]string
 }
 
@@ -275,15 +118,15 @@ func (c *linkChecker) rowsOf(file string, lines []string, absolute bool) []linkR
 	c.headingsOf[file] = markdown.Headings(lines)
 
 	rows := []linkRow{}
-	for _, found := range wikilinks(lines) {
-		link := parseLink(found.link)
-		var matches []candidate
-		if link.target == "" && link.sameFile {
-			if index, ok := c.candidates.byRelative[fileRelative]; ok {
-				matches = append(matches, c.candidates.list[index])
+	for _, found := range wikilink.Find(lines) {
+		link := wikilink.Parse(found.Link)
+		var matches []wikilink.Candidate
+		if link.Target == "" && link.SameFile {
+			if candidate, ok := c.candidates.Lookup(fileRelative); ok {
+				matches = append(matches, candidate)
 			}
 		} else {
-			matches = matchTarget(c.candidates, link.target, false)
+			matches = c.candidates.Match(link.Target, false)
 		}
 		status := "ambiguous"
 		switch len(matches) {
@@ -293,18 +136,18 @@ func (c *linkChecker) rowsOf(file string, lines []string, absolute bool) []linkR
 			status = "ok"
 		}
 		if status == "ok" &&
-			link.heading != "" &&
-			!strings.HasPrefix(link.heading, "^") &&
-			hasSuffixFold(matches[0].relative, ".md") &&
-			!c.hasHeading(matches[0].file, link.heading) {
+			link.Heading != "" &&
+			!strings.HasPrefix(link.Heading, "^") &&
+			hasSuffixFold(matches[0].Relative, ".md") &&
+			!c.hasHeading(matches[0].File, link.Heading) {
 			status = "missing-heading"
 		}
-		if status == "ok" && found.inTable && strings.Contains(found.link, "|") {
+		if status == "ok" && found.InTable && strings.Contains(found.Link, "|") {
 			status = "alias-in-table"
 		}
 		rows = append(rows, linkRow{
-			Line:     found.line,
-			Link:     found.link,
+			Line:     found.Line,
+			Link:     found.Link,
 			Status:   status,
 			Resolved: strings.Join(paths(matches, absolute), ", "),
 		})
@@ -312,32 +155,19 @@ func (c *linkChecker) rowsOf(file string, lines []string, absolute bool) []linkR
 	return rows
 }
 
-func findDocument(candidates *candidateSet, document string) (string, error) {
+func findDocument(candidates *wikilink.Set, document string) (string, error) {
 	if path, err := filepath.Abs(document); err == nil && fileExists(path) {
 		return path, nil
 	}
-	matches := matchTarget(candidates, linkTarget(document), false)
+	matches := candidates.Match(wikilink.Target(document), false)
 	switch len(matches) {
 	case 0:
 		return "", fmt.Errorf("No file matches '%s'.", document)
 	case 1:
-		return matches[0].file, nil
+		return matches[0].File, nil
 	default:
 		return "", fmt.Errorf("'%s' is ambiguous. It matches: %s.", document, joinRelative(matches))
 	}
-}
-
-// wikilinks skips fenced code blocks and inline code, because Obsidian ignores links there.
-func wikilinks(lines []string) []foundLink {
-	var found []foundLink
-	for _, index := range markdown.OutsideCodeFences(lines) {
-		text := inlineCodePattern.ReplaceAllString(lines[index], "")
-		inTable := strings.HasPrefix(strings.TrimSpace(text), "|")
-		for _, match := range wikilinkPattern.FindAllStringSubmatch(text, -1) {
-			found = append(found, foundLink{line: index + 1, link: "[[" + match[1] + "]]", inTable: inTable})
-		}
-	}
-	return found
 }
 
 func headings(file string) []string {
@@ -348,18 +178,18 @@ func headings(file string) []string {
 	return markdown.Headings(markdown.SplitLines(string(content)))
 }
 
-func paths(matches []candidate, absolute bool) []string {
+func paths(matches []wikilink.Candidate, absolute bool) []string {
 	result := make([]string, 0, len(matches))
 	for _, m := range matches {
 		if absolute {
-			result = append(result, m.file)
+			result = append(result, m.File)
 		} else {
-			result = append(result, m.relative)
+			result = append(result, m.Relative)
 		}
 	}
 	return result
 }
 
-func joinRelative(matches []candidate) string {
+func joinRelative(matches []wikilink.Candidate) string {
 	return strings.Join(paths(matches, false), ", ")
 }

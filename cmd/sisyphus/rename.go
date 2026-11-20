@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/runewake2/sisyphus/internal/issuefile"
-	"github.com/runewake2/sisyphus/internal/markdown"
+	"github.com/runewake2/sisyphus/internal/wikilink"
 	"github.com/spf13/cobra"
 )
 
@@ -73,26 +73,26 @@ func planRename(root, reference, newName string, warnings io.Writer) (renamePlan
 	// name still finds the issue after the rename.
 	newBase := strings.ToLower(baseName(newName))
 	var clashes []string
-	for _, c := range candidates.list {
-		if c.file != issue.path && hasSuffixFold(c.relative, ".md") && strings.ToLower(trimMarkdownExtension(filepath.Base(c.relative))) == newBase {
-			clashes = append(clashes, c.relative)
+	for _, c := range candidates.All() {
+		if c.File != issue.path && hasSuffixFold(c.Relative, ".md") && strings.ToLower(trimMarkdownExtension(filepath.Base(c.Relative))) == newBase {
+			clashes = append(clashes, c.Relative)
 		}
 	}
 	if len(clashes) > 0 {
 		warn(warnings, fmt.Sprintf("Other files also have the name '%s': %s. Links to the issue get its full name, [[%s]].", baseName(newName), strings.Join(clashes, ", "), newName))
 	}
-	for _, c := range candidates.list {
-		if !hasSuffixFold(c.relative, ".md") {
+	for _, c := range candidates.All() {
+		if !hasSuffixFold(c.Relative, ".md") {
 			continue
 		}
-		trace(c.file)
-		content, err := os.ReadFile(c.file)
+		trace(c.File)
+		content, err := os.ReadFile(c.File)
 		if err != nil {
 			continue
 		}
-		changed, changes := rewriteLinks(string(content), func(target string, inFrontmatter bool) (string, bool) {
-			matches := matchTarget(candidates, target, false)
-			if len(matches) != 1 || matches[0].file != issue.path {
+		changed, changes := wikilink.Rewrite(string(content), func(target string, inFrontmatter bool) (string, bool) {
+			matches := candidates.Match(target, false)
+			if len(matches) != 1 || matches[0].File != issue.path {
 				return "", false
 			}
 			switch {
@@ -115,68 +115,12 @@ func planRename(root, reference, newName string, warnings io.Writer) (renamePlan
 		if len(changes) == 0 {
 			continue
 		}
-		plan.contents[c.file] = changed
+		plan.contents[c.File] = changed
 		for _, change := range changes {
-			change.File = c.relative
-			plan.Links = append(plan.Links, change)
+			plan.Links = append(plan.Links, linkChange{File: c.Relative, Line: change.Line, From: change.From, To: change.To})
 		}
 	}
 	return plan, nil
-}
-
-// rewriteLinks returns content with each wikilink target that replace changes, and the changes. It
-// skips code blocks and inline code, as Obsidian does, and keeps the heading, the text after "|", and
-// the line endings of each link.
-func rewriteLinks(content string, replace func(target string, inFrontmatter bool) (string, bool)) (string, []linkChange) {
-	lines := strings.SplitAfter(content, "\n")
-	var changes []linkChange
-	var f markdown.Fence
-	inFrontmatter := false
-	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if i == 0 && strings.TrimPrefix(trimmed, markdown.UTF8BOM) == "---" {
-			inFrontmatter = true
-			continue
-		}
-		if inFrontmatter && trimmed == "---" {
-			inFrontmatter = false
-			continue
-		}
-		if f.InCode(line) {
-			continue
-		}
-		code := inlineCodePattern.FindAllStringIndex(line, -1)
-		var rebuilt strings.Builder
-		last := 0
-		for _, match := range wikilinkPattern.FindAllStringSubmatchIndex(line, -1) {
-			if slices.ContainsFunc(code, func(span []int) bool { return match[0] >= span[0] && match[0] < span[1] }) {
-				continue
-			}
-			inner := line[match[2]:match[3]]
-			end := strings.IndexAny(inner, "#|")
-			if end < 0 {
-				end = len(inner)
-			}
-			target := strings.TrimSpace(inner[:end])
-			if target == "" {
-				continue // [[#Heading]] points into its own file
-			}
-			replacement, ok := replace(target, inFrontmatter)
-			if !ok {
-				continue
-			}
-			link := "[[" + replacement + inner[end:] + "]]"
-			changes = append(changes, linkChange{Line: i + 1, From: line[match[0]:match[1]], To: link})
-			rebuilt.WriteString(line[last:match[0]])
-			rebuilt.WriteString(link)
-			last = match[1]
-		}
-		if last > 0 {
-			rebuilt.WriteString(line[last:])
-			lines[i] = rebuilt.String()
-		}
-	}
-	return strings.Join(lines, ""), changes
 }
 
 // renameIssue renames the issue reference to newName: it moves the file in its state directory,

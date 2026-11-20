@@ -92,19 +92,19 @@ func lintRepo(root string) lintResult {
 
 	checker := newLinkChecker(root)
 	documents := 0
-	for _, c := range checker.candidates.list {
+	for _, c := range checker.candidates.All() {
 		// A nested tracker checks only its own documents; their links resolve in the whole repo.
-		if !hasSuffixFold(c.relative, ".md") || outside(c.relative) {
+		if !hasSuffixFold(c.Relative, ".md") || outside(c.Relative) {
 			continue
 		}
 		documents++
 		var rows []linkRow
-		if loaded, ok := x.docs[c.file]; ok && loaded.err == nil && !loaded.doc.HeaderOnly() {
-			rows = checker.rowsOf(c.file, loaded.doc.Lines(), false)
+		if loaded, ok := x.docs[c.File]; ok && loaded.err == nil && !loaded.doc.HeaderOnly() {
+			rows = checker.rowsOf(c.File, loaded.doc.Lines(), false)
 		} else {
 			var err error
-			if rows, err = checker.rows(c.file, false); err != nil {
-				add(c.relative, 0, "the file cannot be read: %s", err)
+			if rows, err = checker.rows(c.File, false); err != nil {
+				add(c.Relative, 0, "the file cannot be read: %s", err)
 				continue
 			}
 		}
@@ -113,14 +113,14 @@ func lintRepo(root string) lintResult {
 				continue
 			}
 			if row.Status == "alias-in-table" {
-				add(c.relative, row.Line, "the link %s is in a table and has an alias: Markdown reads its | as the end of the cell. Remove the alias", row.Link)
+				add(c.Relative, row.Line, "the link %s is in a table and has an alias: Markdown reads its | as the end of the cell. Remove the alias", row.Link)
 				continue
 			}
 			detail := ""
 			if row.Resolved != "" {
 				detail = " (" + row.Resolved + ")"
 			}
-			add(c.relative, row.Line, "the link %s is %s%s", row.Link, row.Status, detail)
+			add(c.Relative, row.Line, "the link %s is %s%s", row.Link, row.Status, detail)
 		}
 	}
 

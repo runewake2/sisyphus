@@ -10,24 +10,6 @@ import (
 	"github.com/runewake2/sisyphus/internal/issuefile"
 )
 
-func TestLinkTargetFindsTheTargetOfALink(t *testing.T) {
-	cases := []struct{ reference, expected string }{
-		{"widget-scheduler", "widget-scheduler"},
-		{"[[widget-scheduler]]", "widget-scheduler"},
-		{"[[widget-scheduler#Status API]]", "widget-scheduler"},
-		{"[[widget-scheduler|text]]", "widget-scheduler"},
-		{"[[widget-scheduler#Status API|text]]", "widget-scheduler"},
-		{"#issue-name", "issue-name"},
-		{"[[#Heading]]", ""},
-		{"  [[design/example/README]]  ", "design/example/README"},
-	}
-	for _, c := range cases {
-		t.Run(c.reference, func(t *testing.T) {
-			equal(t, c.expected, linkTarget(c.reference))
-		})
-	}
-}
-
 func TestIssueNameFindsTheNameOfAnIssue(t *testing.T) {
 	cases := []struct{ reference, expected string }{
 		{"issue-name", "issue-name"},
