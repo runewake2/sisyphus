@@ -53,7 +53,7 @@ set -e
 `run-checks` runs the checks in the order of the file, one at a time. It runs each command with
 `sh -c`, with no standard input. It writes each script to a temporary file outside the repo, and
 runs the file with the interpreter of the fence language: `sh`, `bash`, `nu`, or `python`
-(`python3`). Exit code 0 is a pass. After the last check, it records the result of each
+(`python3`, else `python`). Exit code 0 is a pass. After the last check, it records the result of each
 criterion on its line (see [[issue-format#Checks]]):
 
 - A pass sets `[x]` and the Tasks done date `✅ <date>`, the date that the check started to pass.
@@ -73,6 +73,11 @@ nothing. When no criterion changes, the file is not written.
   root (a value that starts with `~/` is relative to the home directory), else the repo root. In a
   repo whose issues and code are in different places, set `check-dir` or give `--dir`.
 - **Time limit**: a check that runs longer than `--timeout` stops, with its children, and fails.
+- **Windows**: `sh` and `bash` come from `PATH`, else from Git for Windows, which does not put
+  them on `PATH`. The `bash` of WSL does not count. `python` is the `py -3` launcher, else
+  `python3` or `python`, but never the alias of the Microsoft Store. Without an interpreter, the
+  check fails and its output tells what to install. A check runs in a job object, so a timeout
+  stops its children too.
 - **Interrupt**: Ctrl-C or SIGTERM stops the check that runs, and changes no checkbox.
 - **Lock**: the lock of the repo is held only while the checkboxes are written, not while the checks
   run. The issue is read again before the write, so an edit during the run stays. Each result goes

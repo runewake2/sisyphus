@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -37,9 +38,15 @@ const outputTailLines = 20
 // scriptsSection is the heading of the section at the end of an issue that holds the check scripts.
 const scriptsSection = "Checks"
 
-// interpreters maps the language of the fence of a check script to the program that runs the
-// script file.
-var interpreters = map[string]string{"sh": "sh", "bash": "bash", "nu": "nu", "python": "python3"}
+// interpreters maps the language of the fence of a check script to the commands that can run the
+// script file, in order of preference. A check command runs with the interpreter of sh.
+var interpreters = map[string][][]string{
+	"sh": {{"sh"}}, "bash": {{"bash"}}, "nu": {{"nu"}}, "python": {{"python3"}, {"python"}},
+}
+
+// windowsInterpreters replace interpreters on Windows, where the py launcher selects Python 3, and
+// python3 is often missing.
+var windowsInterpreters = map[string][][]string{"python": {{"py", "-3"}, {"python3"}, {"python"}}}
 
 // interpreterList is the languages of interpreters, for messages and docs.
 const interpreterList = "sh, bash, nu, or python"
@@ -523,22 +530,21 @@ func runChecks(ctx context.Context, root, reference string, o runChecksOptions, 
 		} else {
 			result.Line = fileLine(doc, scripts[result.Script].line)
 		}
-		var argv []string
 		if result.Script != "" {
 			s := scripts[result.Script]
 			result.Language, result.Lines = s.language, len(s.code)
 			if o.list && o.verbose {
 				result.Code = strings.Join(s.code, "\n")
 			}
-		} else {
-			argv = []string{"sh", "-c", result.Command}
 		}
 		if !o.list {
 			fmt.Fprintf(progress, "$ %s\n", result.label())
 			if result.Script != "" {
 				runScript(ctx, report.Dir, o.timeout, scripts[result.Script], &result)
+			} else if shell, err := findInterpreter("sh", runtime.GOOS, exec.LookPath); err != nil {
+				result.Status, result.ExitCode, result.Output = "fail", -1, err.Error()
 			} else {
-				runCheck(ctx, report.Dir, o.timeout, argv, &result)
+				runCheck(ctx, report.Dir, o.timeout, append(shell, "-c", result.Command), &result)
 			}
 			if ctx.Err() != nil {
 				return checksReport{}, errors.New("The checks were interrupted. No criterion changed.")
@@ -691,10 +697,9 @@ func checkDir(root, flag string, metadata map[string]string) (string, error) {
 // runScript writes the code of s to a temporary file, and runs the file with the interpreter of its
 // language, as runCheck does.
 func runScript(ctx context.Context, dir string, timeout time.Duration, s script, result *checkResult) {
-	program, err := exec.LookPath(interpreters[s.language])
+	interpreter, err := findInterpreter(s.language, runtime.GOOS, exec.LookPath)
 	if err != nil {
-		result.Status, result.ExitCode = "fail", -1
-		result.Output = fmt.Sprintf("The interpreter %s of the language %s is not installed.", interpreters[s.language], s.language)
+		result.Status, result.ExitCode, result.Output = "fail", -1, err.Error()
 		return
 	}
 	temp, err := os.MkdirTemp("", "sisyphus-check-")
@@ -708,7 +713,43 @@ func runScript(ctx context.Context, dir string, timeout time.Duration, s script,
 		result.Status, result.ExitCode, result.Output = "fail", -1, err.Error()
 		return
 	}
-	runCheck(ctx, dir, timeout, []string{program, file}, result)
+	runCheck(ctx, dir, timeout, append(interpreter, file), result)
+}
+
+// findInterpreter returns the command that runs a check in language on goos: the program, then its
+// first arguments. On Windows, sh and bash also come from Git for Windows, which does not put them
+// on PATH.
+func findInterpreter(language, goos string, lookPath func(string) (string, error)) ([]string, error) {
+	candidates := interpreters[language]
+	if goos == "windows" && windowsInterpreters[language] != nil {
+		candidates = windowsInterpreters[language]
+	}
+	for _, candidate := range candidates {
+		if path, err := lookPath(candidate[0]); err == nil && (goos != "windows" || !windowsStub(path)) {
+			return append([]string{path}, candidate[1:]...), nil
+		}
+	}
+	if goos == "windows" && (language == "sh" || language == "bash") {
+		if git, err := lookPath("git"); err == nil {
+			// git.exe is in <Git>\cmd, <Git>\bin, or <Git>\mingw64\bin.
+			for i, dir := 0, filepath.Dir(git); i < 3; i, dir = i+1, filepath.Dir(dir) {
+				for _, bin := range []string{"bin", filepath.Join("usr", "bin")} {
+					if path, err := lookPath(filepath.Join(dir, bin, language+".exe")); err == nil {
+						return []string{path}, nil
+					}
+				}
+			}
+		}
+		return nil, fmt.Errorf("The interpreter %s of the language %s is not installed. Install Git for Windows, which has it.", language, language)
+	}
+	return nil, fmt.Errorf("The interpreter %s of the language %s is not installed.", candidates[0][0], language)
+}
+
+// windowsStub reports whether path is a program that only looks like an interpreter: the Microsoft
+// Store alias of python, which opens the Store, or the bash of WSL, which runs in another file system.
+func windowsStub(path string) bool {
+	p := strings.ToLower(strings.ReplaceAll(path, "\\", "/"))
+	return strings.Contains(p, "/microsoft/windowsapps/") || strings.HasSuffix(p, "/windows/system32/bash.exe")
 }
 
 // runCheck runs argv in dir, and records its status, exit code, duration, and, when it fails, the
@@ -721,10 +762,13 @@ func runCheck(ctx context.Context, dir string, timeout time.Duration, argv []str
 	var output bytes.Buffer
 	cmd.Stdout = &output
 	cmd.Stderr = &output
-	stopProcessGroup(cmd)
 	cmd.WaitDelay = time.Second
 	started := time.Now()
-	err := cmd.Run()
+	release, err := startProcessTree(cmd)
+	if err == nil {
+		err = cmd.Wait()
+		release()
+	}
 	result.DurationMS = time.Since(started).Milliseconds()
 	var exit *exec.ExitError
 	switch {

@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -475,4 +477,69 @@ func TestRunChecksListShowsTheResultsOfTheLastRun(t *testing.T) {
 	equal(t, "2026-11-02", c.FailingSince)
 	equal(t, "2026-11-20", c.LastRun)
 	contains(t, r.mustRun("run-checks", "fix-login-bug", "--list").output, " 1. [/] It runs.\n      check: true\n      failing since 2026-11-02, last run 2026-11-20\n")
+}
+
+// fakeLookPath finds only the programs in installed: a name on PATH, or a full path.
+func fakeLookPath(installed map[string]string) func(string) (string, error) {
+	return func(name string) (string, error) {
+		if path, ok := installed[name]; ok {
+			return path, nil
+		}
+		return "", exec.ErrNotFound
+	}
+}
+
+func TestFindInterpreterUsesTheProgramOnPath(t *testing.T) {
+	lookPath := fakeLookPath(map[string]string{"sh": "/bin/sh", "python": "/usr/bin/python"})
+
+	argv, err := findInterpreter("sh", "linux", lookPath)
+	equal(t, nil, err)
+	equalSlices(t, []string{"/bin/sh"}, argv)
+	argv, err = findInterpreter("python", "linux", lookPath)
+	equal(t, nil, err)
+	equalSlices(t, []string{"/usr/bin/python"}, argv)
+	_, err = findInterpreter("nu", "linux", lookPath)
+	contains(t, err.Error(), "The interpreter nu of the language nu is not installed.")
+}
+
+func TestFindInterpreterOnWindowsPrefersThePyLauncher(t *testing.T) {
+	lookPath := fakeLookPath(map[string]string{"py": `C:\Windows\py.exe`, "python3": `C:\Python312\python3.exe`})
+
+	argv, err := findInterpreter("python", "windows", lookPath)
+
+	equal(t, nil, err)
+	equalSlices(t, []string{`C:\Windows\py.exe`, "-3"}, argv)
+}
+
+func TestFindInterpreterOnWindowsSkipsTheStoreAliasAndWSL(t *testing.T) {
+	lookPath := fakeLookPath(map[string]string{
+		"python3": `C:\Users\alice\AppData\Local\Microsoft\WindowsApps\python3.exe`,
+		"python":  `C:\Python312\python.exe`,
+		"bash":    `C:\Windows\System32\bash.exe`,
+	})
+
+	argv, err := findInterpreter("python", "windows", lookPath)
+	equal(t, nil, err)
+	equalSlices(t, []string{`C:\Python312\python.exe`}, argv)
+	_, err = findInterpreter("bash", "windows", lookPath)
+	contains(t, err.Error(), "Install Git for Windows")
+}
+
+func TestFindInterpreterOnWindowsFindsTheShellOfGit(t *testing.T) {
+	for _, git := range []string{"cmd", "bin", filepath.Join("mingw64", "bin")} {
+		root := "Git"
+		sh := filepath.Join(root, "usr", "bin", "sh.exe")
+		lookPath := fakeLookPath(map[string]string{"git": filepath.Join(root, git, "git.exe"), sh: sh})
+
+		argv, err := findInterpreter("sh", "windows", lookPath)
+
+		equal(t, nil, err)
+		equalSlices(t, []string{sh}, argv)
+	}
+}
+
+func TestFindInterpreterOnWindowsWithoutShTellsHowToInstallIt(t *testing.T) {
+	_, err := findInterpreter("sh", "windows", fakeLookPath(nil))
+
+	contains(t, err.Error(), "The interpreter sh of the language sh is not installed. Install Git for Windows, which has it.")
 }
