@@ -81,4 +81,6 @@ Open questions, to decide before the work starts:
   checks external links (slow, needs the other repo) or only with a flag, for example
   `lint --external`.
 
+- 2026-11-30: a second request, from an agent in another project (disc-ripper). The homelab repo tracked its half of the metrics work as `scrape-disc-ripper-metrics`, and the disc-ripper issues could not link to it. `remote` takes only a URL. It proposed repo aliases in config and the form `[[homelab:scrape-disc-ripper-metrics]]`, and asked that `sisyphus graph` show work that is split between repos. An alias also answers the question of where the issue name starts, and keeps the links short. Decide between the host form and the alias form, or permit both.
+
 ## Resolution
