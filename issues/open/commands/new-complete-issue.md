@@ -54,6 +54,7 @@ Feedback from an agent in another project (disc-ripper), 2026-11-30.
 - [ ] The help of `new` has an example of a retroactive issue: `--state closed`, `--summary`,
       `--criteria`, `-m`, and `--owner`.
 - [ ] Tests cover each flag, and the error of `-m` without `--state closed`.
+- [ ] `new --start` starts the issue at once, with the same flags and rules as `sisyphus start` (`--owner`, `--bookmark`, `--workspace`, and the claim).
 
 ## Out of scope
 
@@ -61,5 +62,7 @@ Feedback from an agent in another project (disc-ripper), 2026-11-30.
   [[close-records-owner]].
 
 ## Notes
+
+- 2026-11-30: a second request, from an agent in Polystore: one command to file and start an issue, `new … --start`.
 
 ## Resolution
