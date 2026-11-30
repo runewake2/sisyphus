@@ -230,6 +230,19 @@ func Apply(r repo.Repo, plan Plan) error {
 	return os.WriteFile(filepath.Join(r.Root, "VERSION"), []byte(plan.To+"\n"), 0o644)
 }
 
+// Files returns the paths that Apply writes or removes, from the root and with "/". The merge
+// queue refuses a version commit that changes another path (#version-commit-carries-unrelated-tree).
+func (p Plan) Files() []string {
+	files := []string{"CHANGELOG.md", "VERSION"}
+	for file := range p.files {
+		files = append(files, file)
+	}
+	for _, a := range p.Assignments {
+		files = append(files, a.Entry.Path, a.To)
+	}
+	return files
+}
+
 // released returns the text of an unreleased entry as the changelog file of version: the heading
 // "# <version>", and no Changelog line.
 func released(content, version string) string {

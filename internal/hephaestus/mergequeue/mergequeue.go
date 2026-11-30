@@ -15,6 +15,7 @@ package mergequeue
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -76,7 +77,7 @@ type LeftOut struct {
 	// Reason is conflict, checks, dependency, merges, immutable, versions, or nothing.
 	Reason string `json:"reason"`
 	Detail string `json:"detail"`
-	// Files are the files of a conflict.
+	// Files are the files of a conflict, or the unexpected files of a version commit.
 	Files []string `json:"files,omitempty"`
 }
 
@@ -233,9 +234,13 @@ func (q *queue) merge(places []mergeorder.Place, failed *string) error {
 		fmt.Fprintf(q.o.Out, "merge-queue: checks of %s: %s\n", strings.Join(names, ", "), q.o.Checks)
 		q.report.CheckRuns++
 		var ok bool
+		if err := q.l.Settle(); err != nil {
+			return err
+		}
 		if output, ok = runChecks(q.ctx, q.l.Dir(), q.o.Checks, q.o.Out); ok {
 			q.head = q.tip
-			return nil
+			// Drop what the checks left in the working copy: the next commit would take it.
+			return q.l.Rollback(q.tip)
 		}
 	}
 
@@ -322,6 +327,10 @@ func (q *queue) stage(place mergeorder.Place) (ok bool, err error) {
 	}
 	merged := Merged{Place: len(q.report.Merged) + 1, Bookmark: place.Bookmark, Tasks: place.Tasks, Commits: len(commits), Versions: []Version{}, Renumbered: []decisions.Renumbering{}, After: place.After}
 
+	// The planners read the files of the line, and the version commit takes every change of them.
+	if err := l.Settle(); err != nil {
+		return false, err
+	}
 	// Decision records that collide with the line, then the versions of the new entries.
 	renumber, err := decisions.PlanRenumber(l.Repo(), q.tip)
 	if err != nil {
@@ -331,6 +340,7 @@ func (q *queue) stage(place mergeorder.Place) (ok bool, err error) {
 		return false, err
 	}
 	merged.Renumbered = renumber.Renumberings
+	written := renumber.Files()
 	added, err := l.AddedSince(q.tip, release.UnreleasedDir)
 	if err != nil {
 		return false, err
@@ -350,6 +360,7 @@ func (q *queue) stage(place mergeorder.Place) (ok bool, err error) {
 		if err := release.Apply(l.Repo(), assign); err != nil {
 			return false, err
 		}
+		written = append(written, assign.Files()...)
 		for _, a := range assign.Assignments {
 			merged.Versions = append(merged.Versions, Version{Entry: a.Entry.Name, Version: a.Version})
 		}
@@ -364,7 +375,10 @@ func (q *queue) stage(place mergeorder.Place) (ok bool, err error) {
 			body = append(body, fmt.Sprintf("- %s is now %s", rn.From, rn.To))
 		}
 		message := fmt.Sprintf("merge-queue: give versions to %s\n\n%s\n", place.Bookmark, strings.Join(body, "\n"))
-		if err := l.CommitFiles(message); err != nil {
+		var unexpected *unexpectedFiles
+		if err := l.CommitFiles(message, written); errors.As(err, &unexpected) {
+			return false, q.leave(place, "versions", "its version commit changes files that the version step did not write", unexpected.paths)
+		} else if err != nil {
 			return false, err
 		}
 	}

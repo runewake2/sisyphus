@@ -155,3 +155,16 @@ func Apply(r repo.Repo, plan Plan) error {
 	}
 	return nil
 }
+
+// Files returns the paths that Apply writes or removes, from the root and with "/". The merge
+// queue refuses a version commit that changes another path (#version-commit-carries-unrelated-tree).
+func (p Plan) Files() []string {
+	var files []string
+	for file := range p.files {
+		files = append(files, file)
+	}
+	for _, rn := range p.Renumberings {
+		files = append(files, rn.From, rn.To)
+	}
+	return files
+}

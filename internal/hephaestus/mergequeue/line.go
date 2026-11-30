@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -30,8 +31,13 @@ type line interface {
 	Immutable(bookmark string, done []string) (bool, error)
 	// Pick puts one commit onto the line. A conflict gives ok false, with the files of the conflict.
 	Pick(commit string) (files []string, ok bool, err error)
-	// CommitFiles commits the changed files of the working copy, with the message.
-	CommitFiles(message string) error
+	// Settle makes the files of the working copy agree with the tip of the line, and fails if the
+	// working copy then has changes: the planners and the checks read the files, and the next commit
+	// would take the changes. Call it after Pick, before anything reads the files.
+	Settle() error
+	// CommitFiles commits the changed files of the working copy, with the message. A commit that
+	// changes a path not in files is an *unexpectedFiles error, and stays on the line for Rollback.
+	CommitFiles(message string, files []string) error
 	// AddedSince returns the files below dir that the line added since the commit since, in the
 	// order of the commits that added them.
 	AddedSince(since, dir string) ([]string, error)
@@ -61,8 +67,16 @@ func newLine(r repo.Repo, baseID string) (line, error) {
 
 // jjLine builds the line with jj, in a scratch workspace of the repo. Its working-copy commit rides
 // the tip: jj duplicate --insert-before @ puts the copy of a commit under it, so the duplicate is
-// always @-, and the files of the working copy follow. The copies are a trial: a bookmark that fails
-// must not change. Land rebases the commits of the bookmarks that passed, and drops the copies.
+// always @-. The copies are a trial: a bookmark that fails must not change. Land rebases the commits
+// of the bookmarks that passed, and drops the copies.
+//
+// A snapshot records what is on disk, and the disk can be behind @, for example after a checkout
+// that failed part of the way: the snapshot then records the missing files as deleted, and the next
+// commit deletes them from the bookmark (#version-commit-carries-unrelated-tree). So the queries run
+// with --ignore-working-copy, Settle fails on a snapshot with changes, and CommitFiles checks the
+// commit that it made. The commands that change @ keep their snapshot: with --ignore-working-copy,
+// they make the working copy stale, and jj workspace update-stale snapshots a stale working copy at
+// its old operation, which makes a divergent copy of @ with what is on disk.
 type jjLine struct {
 	root     string // the workspace of the user, where the scratch workspace was added
 	dir      string
@@ -96,6 +110,11 @@ func (l *jjLine) jj(args ...string) (string, error) {
 	return l.jjIn(l.dir, args...)
 }
 
+// query runs a jj command that changes nothing, without a snapshot of the working copy.
+func (l *jjLine) query(args ...string) (string, error) {
+	return l.jjIn(l.dir, append([]string{"--ignore-working-copy"}, args...)...)
+}
+
 func (l *jjLine) jjIn(dir string, args ...string) (string, error) {
 	return repo.Run(dir, "jj", l.identity, args...)
 }
@@ -127,17 +146,17 @@ func (l *jjLine) newCommits(bookmark string, done []string) string {
 }
 
 func (l *jjLine) Commits(bookmark string, done []string) ([]string, error) {
-	out, err := l.jj("log", "--no-graph", "--reversed", "-r", l.newCommits(bookmark, done), "-T", `commit_id ++ "\n"`)
+	out, err := l.query("log", "--no-graph", "--reversed", "-r", l.newCommits(bookmark, done), "-T", `commit_id ++ "\n"`)
 	return repo.Lines(out), err
 }
 
 func (l *jjLine) HasMerges(bookmark string, done []string) (bool, error) {
-	out, err := l.jj("log", "--no-graph", "-r", "("+l.newCommits(bookmark, done)+") & merges()", "-T", `commit_id ++ "\n"`)
+	out, err := l.query("log", "--no-graph", "-r", "("+l.newCommits(bookmark, done)+") & merges()", "-T", `commit_id ++ "\n"`)
 	return len(repo.Lines(out)) > 0, err
 }
 
 func (l *jjLine) Immutable(bookmark string, done []string) (bool, error) {
-	out, err := l.jj("log", "--no-graph", "-r", "("+l.newCommits(bookmark, done)+") & immutable()", "-T", `commit_id ++ "\n"`)
+	out, err := l.query("log", "--no-graph", "-r", "("+l.newCommits(bookmark, done)+") & immutable()", "-T", `commit_id ++ "\n"`)
 	return len(repo.Lines(out)) > 0, err
 }
 
@@ -145,14 +164,14 @@ func (l *jjLine) Pick(commit string) ([]string, bool, error) {
 	if _, err := l.jj("duplicate", "-r", commit, "--insert-before", "@"); err != nil {
 		return nil, false, err
 	}
-	conflict, err := l.jj("log", "--no-graph", "-r", "@-", "-T", `if(conflict, "true", "false")`)
+	conflict, err := l.query("log", "--no-graph", "-r", "@-", "-T", `if(conflict, "true", "false")`)
 	if err != nil {
 		return nil, false, err
 	}
 	if conflict != "true" {
 		return nil, true, nil
 	}
-	list, _ := l.jj("resolve", "--list", "-r", "@-")
+	list, _ := l.query("resolve", "--list", "-r", "@-")
 	var files []string
 	for _, file := range repo.Lines(list) {
 		// A line of jj resolve --list is the path, two or more spaces, and what the conflict is.
@@ -164,19 +183,61 @@ func (l *jjLine) Pick(commit string) ([]string, bool, error) {
 	return files, false, nil
 }
 
-func (l *jjLine) CommitFiles(message string) error {
-	_, err := l.jj("commit", "-m", message)
-	return err
+// Settle snapshots the working copy, and the snapshot must find no change: @ is empty on the line,
+// so a change is a file that the disk does not have as jj checked it out, or one that another
+// program wrote.
+func (l *jjLine) Settle() error {
+	summary, err := l.jj("diff", "-r", "@", "--summary")
+	if err != nil {
+		return err
+	}
+	return settled(summaryPaths(summary))
+}
+
+// CommitFiles commits the snapshot of the working copy, then reads what the commit changed: a
+// check before the commit would miss what the snapshot of the commit itself records.
+func (l *jjLine) CommitFiles(message string, files []string) error {
+	if _, err := l.jj("commit", "-m", message); err != nil {
+		return err
+	}
+	summary, err := l.query("diff", "-r", "@-", "--summary")
+	if err != nil {
+		return err
+	}
+	return onlyFiles(summaryPaths(summary), files)
+}
+
+// summaryPaths returns each path of the output of jj diff --summary: both paths of a rename or a
+// copy, "R dir/{old => new}" for example, because the old path is removed or must stay.
+func summaryPaths(summary string) []string {
+	var paths []string
+	for _, line := range repo.Lines(summary) {
+		_, change, ok := strings.Cut(line, " ")
+		if !ok {
+			continue
+		}
+		open, arrow, end := strings.Index(change, "{"), strings.Index(change, " => "), strings.Index(change, "}")
+		if open < 0 || arrow < open || end < arrow {
+			paths = append(paths, change)
+			continue
+		}
+		prefix, suffix := change[:open], change[end+1:]
+		for _, part := range []string{change[open+1 : arrow], change[arrow+4 : end]} {
+			// "{ => sub}/file" has an empty side: the path then has no directory there.
+			paths = append(paths, strings.ReplaceAll(prefix+part+suffix, "//", "/"))
+		}
+	}
+	return paths
 }
 
 func (l *jjLine) AddedSince(since, dir string) ([]string, error) {
-	commits, err := l.jj("log", "--no-graph", "--reversed", "-r", fmt.Sprintf("(%s..@) ~ @", since), "-T", `commit_id ++ "\n"`)
+	commits, err := l.query("log", "--no-graph", "--reversed", "-r", fmt.Sprintf("(%s..@) ~ @", since), "-T", `commit_id ++ "\n"`)
 	if err != nil {
 		return nil, err
 	}
 	var files []string
 	for _, commit := range repo.Lines(commits) {
-		summary, err := l.jj("diff", "-r", commit, "--summary")
+		summary, err := l.query("diff", "-r", commit, "--summary")
 		if err != nil {
 			return nil, err
 		}
@@ -190,12 +251,13 @@ func (l *jjLine) AddedSince(since, dir string) ([]string, error) {
 }
 
 func (l *jjLine) Head() (string, error) {
-	return l.jj("log", "--no-graph", "-r", "@-", "-T", "commit_id")
+	return l.query("log", "--no-graph", "-r", "@-", "-T", "commit_id")
 }
 
 // Rollback abandons the commits above to, also the working-copy commit: jj makes a new empty one on
-// to, which drops what the checks left in the working copy, and the files follow. A failed abandon
-// is an error: the abandoned commits would stay as visible heads of the repo.
+// to, and the files follow. The abandon snapshots the working copy on purpose: what the checks left
+// goes into the abandoned commit, and leaves the disk with it. A failed abandon is an error: the
+// abandoned commits would stay as visible heads of the repo.
 func (l *jjLine) Rollback(to string) error {
 	_, err := l.jj("abandon", "-r", to+"..@")
 	return err
@@ -210,14 +272,14 @@ func (l *jjLine) Land(moves []move, head string) (landed, error) {
 	versions := map[string]string{}
 	for _, m := range moves {
 		rev := bookmarkRev(m.Bookmark)
-		if now, err := l.jj("log", "--no-graph", "-r", rev, "-T", "commit_id"); err != nil {
+		if now, err := l.query("log", "--no-graph", "-r", rev, "-T", "commit_id"); err != nil {
 			return landed{}, err
 		} else if now != m.From {
 			return landed{}, fmt.Errorf("The bookmark %s moved while the run tried it. No bookmark moved. Run the merge queue again.", m.Bookmark)
 		}
 		if m.Version != "" {
 			// A commit id changes when a commit below it moves; a change id does not.
-			id, err := l.jj("log", "--no-graph", "-r", m.Version, "-T", "change_id")
+			id, err := l.query("log", "--no-graph", "-r", m.Version, "-T", "change_id")
 			if err != nil {
 				return landed{}, err
 			}
@@ -230,7 +292,7 @@ func (l *jjLine) Land(moves []move, head string) (landed, error) {
 	tip := l.baseID
 	for _, m := range moves {
 		rev := bookmarkRev(m.Bookmark)
-		first, err := l.jj("log", "--no-graph", "-r", fmt.Sprintf("roots(::%s ~ ::%s)", rev, tip), "-T", "commit_id")
+		first, err := l.query("log", "--no-graph", "-r", fmt.Sprintf("roots(::%s ~ ::%s)", rev, tip), "-T", "commit_id")
 		if err != nil {
 			return fail(err)
 		}
@@ -247,11 +309,11 @@ func (l *jjLine) Land(moves []move, head string) (landed, error) {
 			}
 			top = version
 		}
-		if tip, err = l.jj("log", "--no-graph", "-r", top, "-T", "commit_id"); err != nil {
+		if tip, err = l.query("log", "--no-graph", "-r", top, "-T", "commit_id"); err != nil {
 			return fail(err)
 		}
 	}
-	if diff, err := l.jj("diff", "--from", head, "--to", tip, "--summary"); err != nil {
+	if diff, err := l.query("diff", "--from", head, "--to", tip, "--summary"); err != nil {
 		return fail(err)
 	} else if diff != "" {
 		return fail(fmt.Errorf("the rebased line differs from the line that passed the checks:\n%s", diff))
@@ -277,7 +339,7 @@ func (l *jjLine) Bookmark(name, commit string) error {
 // no trace of the run but the result. Land can make the workspace of the user stale, and jj refuses
 // to read a stale working copy.
 func (l *jjLine) Close() {
-	wc, err := l.jj("log", "--no-graph", "-r", "@", "-T", "commit_id")
+	wc, err := l.query("log", "--no-graph", "-r", "@", "-T", "commit_id")
 	l.jjIn(l.root, "--ignore-working-copy", "workspace", "forget", l.name)
 	if err == nil {
 		l.jjIn(l.root, "--ignore-working-copy", "abandon", "-r", wc)
@@ -348,12 +410,33 @@ func (l *gitLine) Pick(commit string) ([]string, bool, error) {
 	return nil, true, nil
 }
 
-func (l *gitLine) CommitFiles(message string) error {
+// Settle has nothing to check out: git writes the files when it picks. The worktree must be clean.
+func (l *gitLine) Settle() error {
+	status, err := l.git("status", "--porcelain", "--untracked-files=all", "--no-renames")
+	if err != nil {
+		return err
+	}
+	var paths []string
+	for _, line := range repo.Lines(status) {
+		if len(line) > 3 {
+			paths = append(paths, line[3:])
+		}
+	}
+	return settled(paths)
+}
+
+func (l *gitLine) CommitFiles(message string, files []string) error {
 	if _, err := l.git("add", "-A"); err != nil {
 		return err
 	}
-	_, err := l.git("commit", "--quiet", "-m", message)
-	return err
+	if _, err := l.git("commit", "--quiet", "-m", message); err != nil {
+		return err
+	}
+	changed, err := l.git("diff-tree", "--no-commit-id", "--name-only", "-r", "--no-renames", "HEAD")
+	if err != nil {
+		return err
+	}
+	return onlyFiles(repo.Lines(changed), files)
 }
 
 func (l *gitLine) AddedSince(since, dir string) ([]string, error) {
@@ -403,4 +486,36 @@ func (l *gitLine) Bookmark(name, commit string) error {
 func (l *gitLine) Close() {
 	l.worktree.Remove()
 	os.RemoveAll(l.worktree.Dir)
+}
+
+// settled is the result of Settle: an error that lists the changed paths of the working copy, if
+// there are some.
+func settled(paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	return fmt.Errorf("The scratch working copy has changes that no commit of the line has, so its files do not agree with the line: %s. The disk is behind the VCS, or another program changed the files. No bookmark moved. Run the merge queue again.", strings.Join(paths, ", "))
+}
+
+// unexpectedFiles is a version commit that changes paths that the version step did not write.
+type unexpectedFiles struct {
+	paths []string
+}
+
+func (e *unexpectedFiles) Error() string {
+	return "the version commit changes files that the version step did not write: " + strings.Join(e.paths, ", ")
+}
+
+// onlyFiles returns an *unexpectedFiles error if changed has a path that is not in files.
+func onlyFiles(changed, files []string) error {
+	var unexpected []string
+	for _, file := range changed {
+		if !slices.Contains(files, file) && !slices.Contains(unexpected, file) {
+			unexpected = append(unexpected, file)
+		}
+	}
+	if len(unexpected) > 0 {
+		return &unexpectedFiles{paths: unexpected}
+	}
+	return nil
 }
