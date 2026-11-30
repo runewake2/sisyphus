@@ -59,4 +59,6 @@ warning for unchecked criteria. [[new-complete-issue]] adds `--criteria` to `new
 
 - 2026-11-30: an agent in another project (voxelvr) asked that `close` refuse an issue with unchecked boxes unless forced. Decide it together with the refusal in [[lint-template-placeholders]].
 
+- 2026-11-30: the bug of the blank line is now [[append-keeps-one-list]].
+
 ## Resolution

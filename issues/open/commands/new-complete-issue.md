@@ -57,6 +57,7 @@ Feedback from an agent in another project (disc-ripper), 2026-11-30.
 - [ ] `new --start` starts the issue at once, with the same flags and rules as `sisyphus start` (`--owner`, `--bookmark`, `--workspace`, and the claim).
 - [ ] `new` has a flag for each section of the template: also `--out-of-scope` and `--notes`.
 - [ ] The help of `new` names `edit <name> <section> <text>` (with `--append`) for later changes, and the help of `edit` names the flags of `new`.
+- [ ] `new --body -` reads the whole body from standard input, or `--body <file>` from a file, in place of the body of the template. It fails if the body has none of the sections of the template.
 
 ## Out of scope
 
@@ -68,5 +69,7 @@ Feedback from an agent in another project (disc-ripper), 2026-11-30.
 - 2026-11-30: a second request, from an agent in Polystore: one command to file and start an issue, `new … --start`.
 
 - 2026-11-30: a third request, from an agent in another project (voxelvr). It hit "unknown flag: --summary", rewrote the Markdown with Python scripts, and learned of `edit <name> resolution` only from a warning of `close`. Each of its issues was made and closed within a minute, after the work, so that the issue landed in the same jj change. It proposed `sisyphus log` or `new --closed --resolution` for this record; `new --state closed -m` of this issue is that form, and it must run the checks of [[lint-template-placeholders]].
+
+- 2026-11-30: Claude, in this repo, filed about 30 issues with a script that replaced the body after the frontmatter, because `new` takes no body. A body from standard input is the simplest form for an agent that has the whole text.
 
 ## Resolution
