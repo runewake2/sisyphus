@@ -53,4 +53,8 @@ warning for unchecked criteria. [[new-complete-issue]] adds `--criteria` to `new
 
 - `check` is a possible name, but it can be confused with `lint`. Decide the name.
 
+- 2026-11-30: a second request, from an agent in another project (polyconnect): tick one criterion by a match of its text. Its 73 issues have 722 criteria; a count of the checked ones is [[criteria-progress]].
+
+- 2026-11-30: `edit <name> "Acceptance criteria" --append` puts a blank line before the new item, so the list splits in two. The command that adds or ticks criteria must keep one list.
+
 ## Resolution

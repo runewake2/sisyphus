@@ -42,11 +42,15 @@ same files.
       `sisyphus new <name> --title "…"`, and names `sisyphus slug` for a name.
 - [ ] The header still tells the rules of the issue name for a person who writes the file by hand.
 - [ ] The tests of `init` and the kit pass.
+- [ ] The header names sisyphus as the tool of the tracker, with its install command (`go install github.com/runewake2/sisyphus/cmd/sisyphus@latest`), and a way to run it without an install: `go run github.com/runewake2/sisyphus/cmd/sisyphus@<version> lint`.
+- [ ] The header tells to run `sisyphus lint` before a change is complete.
 
 ## Out of scope
 
 - The docs of other projects.
 
 ## Notes
+
+- 2026-11-30: a second request, from an agent in another project (polyconnect). sisyphus was not installed in its sandbox, so it edited the issue files by hand and wrote its own link checker, which repeats `sisyphus lint` and `sisyphus links`. Nothing in `TEMPLATE.md` told it that the tool exists. A pinned version is [[pin-sisyphus-version]].
 
 ## Resolution
