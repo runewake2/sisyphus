@@ -52,6 +52,7 @@ template text. So the first step must be a warning, not a problem that fails `li
 - [ ] Tests cover lint, close, and start, with a section that is template text and a section that
       has text below a placeholder.
 - [ ] The docs of `lint` and `close` tell about the warning.
+- [ ] The check also covers template text in Out of scope and Notes, as a separate, lighter warning: those sections can be empty.
 
 ## Out of scope
 
@@ -63,5 +64,7 @@ template text. So the first step must be a warning, not a problem that fails `li
 
 - Decide whether an issue that is closed as `abandoned` gets the warning. An abandoned issue can
   have a short body.
+
+- 2026-11-30: a second request, from an agent in another project (voxelvr). When it closed an issue, the only warning was about the empty Resolution, while the Acceptance criteria still read `- [ ] <Condition>` and Out of scope and Notes held template text. It asked that `close` refuse such an issue unless forced, for example with `--allow-incomplete`. Decide between a warning and a refusal; a refusal breaks scripts that close at once after `new`, so it needs [[new-complete-issue]] first.
 
 ## Resolution

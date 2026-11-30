@@ -57,4 +57,6 @@ warning for unchecked criteria. [[new-complete-issue]] adds `--criteria` to `new
 
 - 2026-11-30: `edit <name> "Acceptance criteria" --append` puts a blank line before the new item, so the list splits in two. The command that adds or ticks criteria must keep one list.
 
+- 2026-11-30: an agent in another project (voxelvr) asked that `close` refuse an issue with unchecked boxes unless forced. Decide it together with the refusal in [[lint-template-placeholders]].
+
 ## Resolution

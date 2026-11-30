@@ -47,11 +47,14 @@ not compare them with the checkout where it runs.
       workspace) and moves the issue there. Record it as a decision record. If accepted, implement it.
 - [ ] The guide of `start` shows the order: make the worktree, then `start` in it.
 - [ ] Tests cover both warnings in jj and in git.
+- [ ] Without `--bookmark` and `--workspace`, `start` takes them from the checkout where it runs: the jj workspace and the bookmark on `@` or `@-`, or the git worktree and its branch.
 
 ## Out of scope
 
 - The CONTRIBUTING.md of movie-night. Its owner swaps the two steps.
 
 ## Notes
+
+- 2026-11-30: an agent in another project (voxelvr) asked that `start` fill the bookmark and workspace from the current jj change: nothing filled them.
 
 ## Resolution

@@ -50,4 +50,6 @@ with the version of `sisyphus`. The header of the template is [[template-header-
 
 ## Notes
 
+- 2026-11-30: an agent in another project (voxelvr) could not find the binary on `PATH`, because `go install` puts it in `$(go env GOPATH)/bin`. It proposed that the docs tell how to add that directory to `PATH`, or that sisyphus ships release binaries. Decide on release binaries in a separate issue.
+
 ## Resolution
