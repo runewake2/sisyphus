@@ -1,16 +1,16 @@
 ---
 title: "Align the comments of the template frontmatter"
-state: open            # open | in-progress | closed. Must match the directory of the file.
-resolution:            # completed | abandoned. Set this only when state is closed.
+state: closed          # open | in-progress | closed. Must match the directory of the file.
+resolution: completed  # completed | abandoned. Set this only when state is closed.
 priority: low          # critical | high | medium | low
 effort: small          # small | medium | large | x-large
 tags: [bug, template]  # The components that the work touches, for example [widget-scheduler, plan]
 created: 2026-11-30
-closed:                # YYYY-MM-DD. Set this only when state is closed.
-owner:                 # The person or agent working on the issue. Cleared when the issue returns to open.
+closed: 2026-11-30     # YYYY-MM-DD. Set this only when state is closed.
+owner: claude          # The person or agent working on the issue. Cleared when the issue returns to open.
 approver:              # The person or agent who accepts the issue when it closes.
-bookmark:              # samw/ai/<workspace-name> of the agent that does the work. Set this when work starts.
-workspaces: []         # jj workspaces where local work on the issue has happened, for example [sisyphus-move-commands].
+bookmark: samw/ai/align-template # samw/ai/<workspace-name> of the agent that does the work. Set this when work starts.
+workspaces: [align-template] # jj workspaces where local work on the issue has happened, for example [sisyphus-move-commands].
 metadata: {}           # Optional. Arbitrary key-value notes, for example an AI agent session id to resume work with context: {session-id: "abc123"}.
 deferred-from:         # Optional. The issue (as a quoted wikilink) or bookmark that deferred this work.
 parent:                # Optional. The parent issue (as a quoted wikilink), if this issue is a sub-issue.
@@ -33,8 +33,8 @@ Each new issue copies it.
 
 ## Acceptance criteria
 
-- [ ] The comment of `depends-on` starts in the same column as the other comments, in both files.
-- [ ] A test of the kit, or of `init`, still passes, and the two files stay the same.
+- [x] The comment of `depends-on` starts in the same column as the other comments, in both files.
+- [x] A test of the kit, or of `init`, still passes, and the two files stay the same.
 
 ## Out of scope
 
@@ -43,3 +43,6 @@ Each new issue copies it.
 ## Notes
 
 ## Resolution
+
+Completed. The comment of `depends-on` in `issues/TEMPLATE.md` and in the kit of `sisyphus init` now starts in the same column as the other comments. The change is only whitespace in the template, so it has no changelog entry and no version. Issues that already have the old line keep it.
+
