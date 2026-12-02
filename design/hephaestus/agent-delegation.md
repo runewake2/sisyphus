@@ -337,6 +337,7 @@ the merge queue. Each role is a role file in `hephaestus/roles/` ([[role-file]])
 | [[roles/dba/README]]: `dba/<database>` | ai | a request, a schedule | no | a human | the database work of the change: keys, indexes, queries, consistency, and migrations, for `sqlite`, `postgres`, or `meilisearch` |
 | [[roles/operations-auditor]] | ai | a request, a schedule | no | a human | none: it reviews how the roles work |
 | [[roles/model-eval/role]]: `model-eval` | tool | a request of a human | no | a human | none: it runs the task suite with one local model |
+| [[roles/go-cache-trim/role]]: `go-cache-trim` | tool | a request, a schedule | no | a human | none: it keeps the Go build cache below a size limit |
 | [[roles/economist/README]]: `economist/tokens`, `economist/cloud`, `economist/compute` | ai | a request, a schedule | no | a human | the cost of the change against a budget: AI tokens, cloud services, or CPU, RAM, GPU, and storage |
 
 The path of a piece of work, and the role that hands it to the next (each role file tells its part
