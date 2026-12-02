@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/runewake2/sisyphus/internal/hephaestus/mergequeue"
@@ -158,4 +159,89 @@ func TestAQueuedTaskMergesWhenTheTrackerOfTheRunDoesNotHaveIt(t *testing.T) {
 	// ai/top is older, but the dependency from the queue puts ai/base first.
 	equalStrings(t, []string{"ai/base", "ai/top"}, mergedBookmarks(report))
 	equal(t, 0, len(r.queue()))
+}
+
+// startTask puts the issue name in progress with the bookmark, in the tracker of the run only.
+func (r *testRepo) startTask(name, bookmark string) {
+	r.t.Helper()
+	r.sisyphus("update", name, "in-progress", "--bookmark", bookmark)
+}
+
+func lineIssues(r *testRepo, line string) string {
+	return r.gitOut("ls-tree", "-r", "--name-only", line, "issues/")
+}
+
+func TestTheMergeQueueClosesAnInProgressTaskOnTheLine(t *testing.T) {
+	r := newMergeRepo(t, "one-task-work", "two-task-work")
+	r.branch("ai/one", "main", "2026-10-01T10:00:00", map[string]string{"one.txt": "1\n"})
+	r.branch("ai/two", "main", "2026-10-02T10:00:00", map[string]string{"two.txt": "2\n"})
+	r.startTask("one-task-work", "ai/one")
+	r.task("two-task-work", "ai/two") // closed when the run starts: the run does not close it
+
+	report := r.mergeQueue("one-task-work", "two-task-work", "--batch", "8", "--name", "mq/test")
+
+	equalStrings(t, []string{"one-task-work"}, report.Merged[0].Closed)
+	equal(t, 0, len(report.Merged[1].Closed))
+	files := lineIssues(r, "mq/test")
+	contains(t, files, "issues/closed/one-task-work.md")
+	contains(t, files, "issues/open/two-task-work.md")
+	if strings.Contains(files, "issues/open/one-task-work.md") {
+		t.Errorf("the line still has the open issue:\n%s", files)
+	}
+	contains(t, r.gitOut("show", "mq/test:issues/closed/one-task-work.md"), "the merge queue closed this issue when it merged its work (ai/one) into mq/test")
+	// The close is the bookkeeping commit of ai/one, right after its work.
+	equal(t, "merge-queue: close the issues of ai/one", r.gitOut("log", "-1", "--format=%s", "mq/test~1"))
+}
+
+func TestAnInProgressTaskThatTheRunLeavesOutStaysOpen(t *testing.T) {
+	r := newMergeRepo(t, "good-task-work", "bad-task-work")
+	r.branch("ai/good", "main", "2026-10-01T10:00:00", map[string]string{"good.txt": "ok\n"})
+	r.branch("ai/bad", "main", "2026-10-02T10:00:00", map[string]string{"bad.txt": "broken\n"})
+	r.startTask("good-task-work", "ai/good")
+	r.startTask("bad-task-work", "ai/bad")
+
+	report := r.mergeQueueExit(2, "good-task-work", "bad-task-work", "--batch", "8", "--name", "mq/test", "--checks", "test ! -e bad.txt")
+
+	equalStrings(t, []string{"ai/good"}, mergedBookmarks(report))
+	equalStrings(t, []string{"good-task-work"}, report.Merged[0].Closed)
+	files := lineIssues(r, "mq/test")
+	contains(t, files, "issues/closed/good-task-work.md")
+	contains(t, files, "issues/open/bad-task-work.md")
+	equal(t, "in-progress", r.showIssue("bad-task-work")["state"].(string))
+}
+
+func TestAQueuedInProgressTaskClosesWhenTheTrackerOfTheRunDoesNotHaveIt(t *testing.T) {
+	r := newMergeRepo(t, "one-task-work")
+	r.branch("ai/one", "main", "2026-10-01T10:00:00", map[string]string{"one.txt": "1\n"})
+	r.startTask("one-task-work", "ai/one")
+	r.mustRun("queue", "one-task-work")
+	equal(t, "in-progress", r.queue()[0].IssueState)
+	// The implementer works in its own workspace: the tracker of the run does not have the issue.
+	if err := os.Remove(filepath.Join(r.root, "issues", "in-progress", "one-task-work.md")); err != nil {
+		t.Fatal(err)
+	}
+
+	report := r.mergeQueue("--queued", "--name", "mq/test")
+
+	equalStrings(t, []string{"one-task-work"}, report.Merged[0].Closed)
+	contains(t, lineIssues(r, "mq/test"), "issues/closed/one-task-work.md")
+}
+
+func TestQueuingAnInProgressTaskAnnouncesItsBookmark(t *testing.T) {
+	r := newMergeRepo(t, "one-task-work", "two-task-work")
+	startQueue(t, r)
+	r.branch("ai/one", "main", "2026-10-01T10:00:00", map[string]string{"one.txt": "1\n"})
+	r.branch("ai/two", "main", "2026-10-02T10:00:00", map[string]string{"two.txt": "2\n"})
+	r.startTask("one-task-work", "ai/one")
+	r.task("two-task-work", "ai/two")
+	receivedJSON(t, r, "--as", "reviewer-1", "--kind", "bookmark-ready") // listen from now on
+
+	r.mustRun("queue", "one-task-work", "two-task-work")
+	r.mustRun("queue", "one-task-work") // the same head: no second notice
+
+	// Only the task that is not closed: hephaestus watch announces a close.
+	ready := receivedJSON(t, r, "--as", "reviewer-1", "--kind", "bookmark-ready")
+	equal(t, 1, len(ready))
+	equal(t, "one-task-work", ready[0].Issue)
+	contains(t, ready[0].Body, "The work of one-task-work is ready for review: ai/one")
 }

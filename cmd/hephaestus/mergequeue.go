@@ -37,7 +37,9 @@ func mergeQueueCommand(w workspace, findRepo func() (repo.Repo, error)) *cobra.C
 			"its work. In a scratch working copy on --onto (a jj workspace in a jj repo, a git worktree in a git " +
 			"repo), it merges the commits of each bookmark in the order of " +
 			"merge-order, renumbers decision records that collide, gives the unreleased changelog entries of each " +
-			"bookmark their versions in a commit \"merge-queue: give versions to <bookmark>\", and runs --checks. With " +
+			"bookmark their versions in a commit \"merge-queue: give versions to <bookmark>\", and runs --checks. A task " +
+			"whose issue is open or in progress closes in that commit, with a note: the issue closes on the line " +
+			"that has its work, when the line passes the checks. With " +
 			"--batch, up to that many bookmarks go on the line before one run of --checks; a batch that fails " +
 			"splits in two until the checks find each bookmark that fails. A " +
 			"bookmark that conflicts, fails the checks, or comes after one that is left out is left out: its tasks " +
@@ -125,7 +127,12 @@ func mergeQueueCommand(w workspace, findRepo func() (repo.Repo, error)) *cobra.C
 						request.Tasks = append(request.Tasks, e.Task) // the tracker has it: read it fresh
 					} else {
 						// The issue is only on the bookmark of its work: merge from what the queue has.
-						fromQueue = append(fromQueue, mergeorder.Task{Name: e.Task, State: "closed", Bookmark: e.Bookmark, DependsOn: e.DependsOn})
+						// An entry from before the queue kept the state is of a closed issue.
+						state := e.IssueState
+						if state == "" {
+							state = "closed"
+						}
+						fromQueue = append(fromQueue, mergeorder.Task{Name: e.Task, State: state, Bookmark: e.Bookmark, DependsOn: e.DependsOn})
 					}
 				}
 				defer func() {
@@ -288,6 +295,9 @@ func printReport(out, errOut io.Writer, report mergequeue.Report) {
 		}
 		for _, rn := range m.Renumbered {
 			fmt.Fprintf(out, "   %s -> %s\n", rn.From, rn.To)
+		}
+		for _, task := range m.Closed {
+			fmt.Fprintf(out, "   %s: closed\n", task)
 		}
 	}
 	for _, left := range report.LeftOut {

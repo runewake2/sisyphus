@@ -97,14 +97,11 @@ func Plan(prev *State, issues []sisyphus.Issue, repo Repo, base string, now time
 func Notices(issue, bookmark, head, base string, review, closed bool) []Event {
 	var events []Event
 	if review {
-		body := fmt.Sprintf("The work of %s is ready for review: %s at %.12s, on %s.", issue, bookmark, head, base)
+		e := Ready(issue, bookmark, head, base)
 		if !closed {
-			body = fmt.Sprintf("The work of %s changed after its close: %s is now at %.12s, on %s.", issue, bookmark, head, base)
+			e.Body = fmt.Sprintf("The work of %s changed after its close: %s is now at %.12s, on %s.", issue, bookmark, head, base)
 		}
-		events = append(events, Event{
-			ID: fmt.Sprintf("%s-%s-%.12s", BookmarkReady, flat(issue), head), Kind: BookmarkReady,
-			Issue: issue, Bookmark: bookmark, Head: head, Base: base, Body: body,
-		})
+		events = append(events, e)
 	}
 	if closed {
 		events = append(events, Event{
@@ -114,6 +111,17 @@ func Notices(issue, bookmark, head, base string, review, closed bool) []Event {
 		})
 	}
 	return events
+}
+
+// Ready returns the bookmark-ready notice of the work of issue at head. A worker that hands its
+// work to the merge queue before the issue closes sends it, so that the reviews start: the watcher
+// announces only a close. The id is the id of the watcher for the same head.
+func Ready(issue, bookmark, head, base string) Event {
+	return Event{
+		ID: fmt.Sprintf("%s-%s-%.12s", BookmarkReady, flat(issue), head), Kind: BookmarkReady,
+		Issue: issue, Bookmark: bookmark, Head: head, Base: base,
+		Body: fmt.Sprintf("The work of %s is ready for review: %s at %.12s, on %s.", issue, bookmark, head, base),
+	}
 }
 
 // Message returns the broadcast of a notice.

@@ -205,7 +205,9 @@ choose the tasks, push, or change the work beyond the merge.
 **Input:** a set of tasks: sisyphus issues, each with the bookmark of its work (the `bookmark`
 field), whose tests pass and whose lint is clean. A human or an allowed agent gives the set, or
 adds each task to the queue of the repo with `hephaestus queue`; a run with `--queued` takes every
-task that waits ([[0006-the-merge-queue-takes-the-tasks-of-a-queue]]). The set can hold the work of humans, and branches made beside
+task that waits ([[0006-the-merge-queue-takes-the-tasks-of-a-queue]]). A task can be in progress:
+the merge queue closes its issue on the line, in the version commit of its bookmark, so that the
+issue closes when its work merges ([[0007-the-merge-queue-closes-the-issues-that-it-merges]]). The set can hold the work of humans, and branches made beside
 the queue: they land on the linear branch through the same supervised merge queue (Q6), whoever did
 the work.
 
@@ -352,20 +354,24 @@ in its section `Works with`, which `hephaestus roles` checks):
    hephaestus makes for the task and removes when it is done. It has its comments and commit
    descriptions reviewed by `technical-docs/comments`, with no context, in a loop of at most three
    reviews.
-3. **Review.** When the implementer closes the issue, `hephaestus watch` broadcasts `bookmark-ready`
-   and then `issue-closed`, from the state of the issue and its bookmark, so the flow does not
-   depend on a model that remembers a step. One worker of
+3. **Review.** When the implementer adds its issue, in progress, to the queue of the merge queue,
+   `hephaestus queue` broadcasts `bookmark-ready`, so the flow does not depend on a model that
+   remembers a step. For an issue that a worker closes itself, `hephaestus watch` broadcasts
+   `bookmark-ready` and then `issue-closed`, from the state of the issue and its bookmark. One worker of
    each listening role records its result in the Notes of the issue: the formatters, `repo-check`,
    and the dependency checks of each ecosystem (a failure goes to `security-researcher`), and `code-reviewer`,
    `test-engineer`, `abstraction-engineer`, and `compatibility-reviewer`. For a change that more
    than one scope judges, a human or the engineer calls a referendum with the reviewers of those
    scopes.
-4. **Merge.** The merge queue makes a linear history from the finished tasks, with their versions. A
+4. **Merge.** The merge queue makes a linear history from the finished tasks, with their versions,
+   and closes their issues on that line. A
    conflict that needs judgment goes to `engineer`, which resolves it and has the resolution
    reviewed by `technical-docs/comments`. The merge queue broadcasts `merge-queue-done`.
 5. **Release.** `release-manager` checks the line, and writes the summary that a human reads before
    moving `main`. Only a human moves `main`.
-6. **Docs.** The `issue-closed` notice of each close starts `technical-docs`.
+6. **Docs.** The `issue-closed` notice of each close starts `technical-docs`. For an issue that the
+   merge queue closes, `hephaestus watch` sees the close when the tracker that it reads has the
+   line, normally after a human moves `main`.
 7. **Oversight.** On request or on a schedule, `project-manager` reviews the tracker,
    `operations-auditor` reviews how the roles work, and the economists report cost against a
    budget. `ux-researcher`, `security-researcher`, `privacy-reviewer`, `performance-engineer`, and

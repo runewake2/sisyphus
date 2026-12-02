@@ -20,7 +20,7 @@ does nothing else ([[agent-delegation#Merge queue]]).
 ## Inputs
 
 - The queue of the repo: the tasks that agents and humans add with `hephaestus queue <task>`, each a
-  sisyphus issue with the bookmark of its work. Each run takes every task that waits, and tests the
+  sisyphus issue with the bookmark of its work. The issue can be in progress. Each run takes every task that waits, and tests the
   work in batches of 8, so that work with no conflicts shares one run of the checks
   ([[0006-the-merge-queue-takes-the-tasks-of-a-queue]]).
 - A task message, or a schedule. The data of a message can add tasks, for example
@@ -35,6 +35,10 @@ does nothing else ([[agent-delegation#Merge queue]]).
 - Each merged bookmark, rebased onto that line. A bookmark that the run leaves out does not change.
 - The versions of the unreleased changelog entries (`hephaestus version assign`), and decision
   records with unique numbers (`hephaestus decisions renumber`).
+- The close of each issue that is open or in progress when the run starts, on the line, in the
+  version commit of its bookmark, with a note
+  ([[0007-the-merge-queue-closes-the-issues-that-it-merges]]). An issue whose work the run leaves
+  out does not close.
 - A report in the `Notes` of each task: its place in the order, what was renumbered, or why its
   work was left out.
 - Exit code 0 when the work of every task is in the line, and 2 when it left work out. Exit code 2
@@ -52,7 +56,7 @@ does nothing else ([[agent-delegation#Merge queue]]).
 - jj, in a scratch workspace of the repo, in a jj repo; git, in a scratch worktree of the git
   directory, in a git repo.
 - The checks of the repo: `gofmt`, `go vet`, the tests, and `sisyphus lint`.
-- `sisyphus` to read the tasks and to record the report.
+- `sisyphus` to read the tasks, to close them on the line, and to record the report.
 
 ## Ask a human
 

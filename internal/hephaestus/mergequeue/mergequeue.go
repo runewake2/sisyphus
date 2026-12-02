@@ -1,7 +1,8 @@
 // Package mergequeue makes one linear history from a set of tasks ([[agent-delegation#Merge queue]]).
 // It merges the bookmark of each task, one at a time, in the order of package mergeorder, onto a new
 // line based on the base, gives the unreleased changelog entries of each bookmark their versions,
-// renumbers decision records that collide, and runs the checks of the repo after each bookmark, or
+// renumbers decision records that collide, closes the issues of each bookmark that are not closed
+// yet, and runs the checks of the repo after each bookmark, or
 // once for each batch of bookmarks. A
 // bookmark that conflicts or fails the checks is left out, and does not change. The result is a new
 // bookmark, and each merged bookmark moves onto it, so that it is in the history of the base when a
@@ -15,6 +16,7 @@ package mergequeue
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -29,13 +31,15 @@ import (
 	"github.com/runewake2/sisyphus/internal/hephaestus/release"
 	"github.com/runewake2/sisyphus/internal/hephaestus/repo"
 	"github.com/runewake2/sisyphus/internal/hephaestus/shell"
+	"github.com/runewake2/sisyphus/internal/hephaestus/sisyphus"
 )
 
 // Options are the input of a run.
 type Options struct {
 	// Repo is the repo of the user, whose jj workspace or git worktree holds the commits.
 	Repo repo.Repo
-	// Tasks are the tasks to merge, with their bookmarks and dependencies.
+	// Tasks are the tasks to merge, with their bookmarks and dependencies. The run closes on the line
+	// each issue whose State is not closed and not empty, when its bookmark merges.
 	Tasks []mergeorder.Task
 	// Base is the base of the new line, normally main.
 	Base string
@@ -67,7 +71,9 @@ type Merged struct {
 	Commits    int                     `json:"commits"`
 	Versions   []Version               `json:"versions"`
 	Renumbered []decisions.Renumbering `json:"renumbered"`
-	After      []mergeorder.Reason     `json:"after"`
+	// Closed are the tasks that the run closed on the line.
+	Closed []string            `json:"closed"`
+	After  []mergeorder.Reason `json:"after"`
 }
 
 // LeftOut is one bookmark that the run did not merge.
@@ -104,7 +110,8 @@ type move struct {
 	From string
 	// To is the copy of From on the line.
 	To string
-	// Version is the version commit of the bookmark on the line. Empty: it has none.
+	// Version is the version commit of the bookmark on the line: its versions and the close of its
+	// issues. Empty: it has none.
 	Version string
 }
 
@@ -145,7 +152,10 @@ func Run(ctx context.Context, o Options) (Report, error) {
 // run merges the tasks onto the line l, which starts at the base of the report.
 func run(ctx context.Context, o Options, l line, report Report) (Report, error) {
 	baseID := report.BaseID
-	q := &queue{ctx: ctx, o: o, l: l, report: &report, head: baseID, tip: baseID, copies: map[string]string{}, leftOut: map[string]bool{}}
+	q := &queue{ctx: ctx, o: o, l: l, report: &report, head: baseID, tip: baseID, copies: map[string]string{}, leftOut: map[string]bool{}, states: map[string]string{}}
+	for _, task := range o.Tasks {
+		q.states[task.Name] = task.State
+	}
 	done := false
 	// An error must stop the run and change nothing outside the scratch working copy: without the
 	// rollback, the commits picked since the last good head would stay, in jj as visible heads.
@@ -201,6 +211,8 @@ type queue struct {
 	moves     []move
 	copies    map[string]string
 	leftOut   map[string]bool
+	// states are the states of the issues of the tasks when the run started.
+	states map[string]string
 }
 
 // merge puts places on the line and runs the checks once, on the tip. A batch that fails goes back
@@ -325,7 +337,7 @@ func (q *queue) stage(place mergeorder.Place) (ok bool, err error) {
 			return false, err
 		}
 	}
-	merged := Merged{Place: len(q.report.Merged) + 1, Bookmark: place.Bookmark, Tasks: place.Tasks, Commits: len(commits), Versions: []Version{}, Renumbered: []decisions.Renumbering{}, After: place.After}
+	merged := Merged{Place: len(q.report.Merged) + 1, Bookmark: place.Bookmark, Tasks: place.Tasks, Commits: len(commits), Versions: []Version{}, Renumbered: []decisions.Renumbering{}, Closed: []string{}, After: place.After}
 
 	// The planners read the files of the line, and the version commit takes every change of them.
 	if err := l.Settle(); err != nil {
@@ -365,7 +377,12 @@ func (q *queue) stage(place mergeorder.Place) (ok bool, err error) {
 			merged.Versions = append(merged.Versions, Version{Entry: a.Entry.Name, Version: a.Version})
 		}
 	}
-	versioned := len(entries) > 0 || len(renumber.Renumberings) > 0
+	// The issues of the bookmark that are not closed yet close in the same commit, so that they
+	// close only on a line that has the work.
+	closed, closeFiles := q.closeIssues(place)
+	merged.Closed = closed
+	written = append(written, closeFiles...)
+	versioned := len(entries) > 0 || len(renumber.Renumberings) > 0 || len(closed) > 0
 	if versioned {
 		var body []string
 		for _, v := range merged.Versions {
@@ -374,7 +391,14 @@ func (q *queue) stage(place mergeorder.Place) (ok bool, err error) {
 		for _, rn := range merged.Renumbered {
 			body = append(body, fmt.Sprintf("- %s is now %s", rn.From, rn.To))
 		}
-		message := fmt.Sprintf("merge-queue: give versions to %s\n\n%s\n", place.Bookmark, strings.Join(body, "\n"))
+		for _, task := range closed {
+			body = append(body, fmt.Sprintf("- %s is closed", task))
+		}
+		title := "give versions to"
+		if len(entries) == 0 && len(renumber.Renumberings) == 0 {
+			title = "close the issues of"
+		}
+		message := fmt.Sprintf("merge-queue: %s %s\n\n%s\n", title, place.Bookmark, strings.Join(body, "\n"))
 		var unexpected *unexpectedFiles
 		if err := l.CommitFiles(message, written); errors.As(err, &unexpected) {
 			return false, q.leave(place, "versions", "its version commit changes files that the version step did not write", unexpected.paths)
@@ -395,6 +419,53 @@ func (q *queue) stage(place mergeorder.Place) (ok bool, err error) {
 		q.moves = append(q.moves, m)
 	}
 	return true, nil
+}
+
+// closeIssues closes on the line each task of place whose issue was not closed when the run started,
+// with a note, and returns the closed tasks and the files of the close. An issue that the line does
+// not have, or that sisyphus cannot close, gets a warning: the work merges, and a human closes it.
+func (q *queue) closeIssues(place mergeorder.Place) (closed, files []string) {
+	dir := q.l.Dir()
+	for _, task := range place.Tasks {
+		if state := q.states[task]; state == "" || state == "closed" {
+			continue
+		}
+		detail, err := sisyphus.Show(dir, task)
+		if err != nil {
+			q.warn(fmt.Sprintf("the line has no issue %s to close: %v", task, err))
+			continue
+		}
+		if detail.State == "closed" {
+			continue // the bookmark closed it
+		}
+		out, err := sisyphus.Run(dir, "close", "--json", "--", detail.Name)
+		var result struct {
+			Path string `json:"path"`
+		}
+		if err == nil {
+			err = json.Unmarshal([]byte(out), &result)
+		}
+		if err != nil {
+			q.warn(fmt.Sprintf("the merge queue could not close %s on the line: %v", task, err))
+			continue
+		}
+		// The file moves from issues/<state>/<name>.md to issues/closed/<name>.md.
+		from := strings.TrimSuffix(result.Path, "closed/"+detail.Name+".md") + detail.State + "/" + detail.Name + ".md"
+		files = append(files, result.Path, from)
+		note := fmt.Sprintf("%s: the merge queue closed this issue when it merged its work (%s) into %s.", q.o.Now().Format("2006-01-02"), place.Bookmark, q.o.Name)
+		if _, err := sisyphus.Run(dir, "edit", detail.Name, "notes", "--append", "--", note); err != nil {
+			q.warn(fmt.Sprintf("the merge queue closed %s, but could not add its note: %v", task, err))
+		}
+		closed = append(closed, task)
+	}
+	return closed, files
+}
+
+// warn adds a warning to the report once: a batch that splits stages its bookmarks again.
+func (q *queue) warn(warning string) {
+	if !slices.Contains(q.report.Warnings, warning) {
+		q.report.Warnings = append(q.report.Warnings, warning)
+	}
 }
 
 // runChecks runs the checks in dir, and returns their output and whether they passed. A stopped run

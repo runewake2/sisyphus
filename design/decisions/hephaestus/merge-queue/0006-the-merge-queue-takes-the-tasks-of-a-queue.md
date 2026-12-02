@@ -1,6 +1,7 @@
 # 0006: The merge queue takes the tasks of a queue
 
-- Status: Accepted
+- Status: Accepted, amended by [[0007-the-merge-queue-closes-the-issues-that-it-merges]]: the
+  implementer adds its task in progress, and the merge queue closes the issue on its line.
 - Date: 2026-12-02
 - Version: [[unreleased-merge-queue-takes-the-queue]]
 

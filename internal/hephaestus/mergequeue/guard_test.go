@@ -28,6 +28,12 @@ type versionRepo struct {
 
 func newVersionRepo(t *testing.T, vcs repo.VCS, bookmarks ...string) *versionRepo {
 	t.Helper()
+	return newVersionRepoWith(t, vcs, nil, bookmarks...)
+}
+
+// newVersionRepoWith is newVersionRepo, and setup adds to the files of main before its commit.
+func newVersionRepoWith(t *testing.T, vcs repo.VCS, setup func(*versionRepo), bookmarks ...string) *versionRepo {
+	t.Helper()
 	if vcs == repo.JJ {
 		if _, err := exec.LookPath("jj"); err != nil {
 			t.Skip("jj is not installed")
@@ -40,6 +46,9 @@ func newVersionRepo(t *testing.T, vcs repo.VCS, bookmarks ...string) *versionRep
 	r.write("CHANGELOG.md", "# Changelog\n\n## [[0.0.5]] - 2026-10-01\n- Older.\n")
 	r.write("changelog/0.0.5.md", "# 0.0.5\n")
 	r.write("keep.txt", "keep\n")
+	if setup != nil {
+		setup(r)
+	}
 	r.git("add", "-A")
 	r.git("commit", "-q", "-m", "base")
 	if vcs == repo.JJ {

@@ -27,12 +27,14 @@ const (
 type Entry struct {
 	Task  string `json:"task"`
 	State string `json:"state"`
-	// Bookmark and DependsOn are what the issue had when it was added. A run whose tracker does not
-	// have the issue, because it is only on the bookmark of its work, merges from them.
-	Bookmark  string                  `json:"bookmark,omitempty"`
-	DependsOn []mergeorder.Dependency `json:"depends-on,omitempty"`
-	By        string                  `json:"by,omitempty"`
-	Queued    time.Time               `json:"queued"`
+	// Bookmark, DependsOn, and IssueState are what the issue had when it was added. A run whose
+	// tracker does not have the issue, because it is only on the bookmark of its work, merges from
+	// them. The run closes an issue that is not closed on its line.
+	Bookmark   string                  `json:"bookmark,omitempty"`
+	DependsOn  []mergeorder.Dependency `json:"depends-on,omitempty"`
+	IssueState string                  `json:"issue-state,omitempty"`
+	By         string                  `json:"by,omitempty"`
+	Queued     time.Time               `json:"queued"`
 	// Run is the line of the run that took the task, and Since when it took it.
 	Run   string    `json:"run,omitempty"`
 	Since time.Time `json:"since,omitzero"`
@@ -55,12 +57,12 @@ func (q Queue) List() ([]Entry, error) {
 }
 
 // Add puts each task at the end of the queue, and returns the names of the tasks that were not in
-// it yet. A task that waits already gets the new bookmark and dependencies. A task that a run took
+// it yet. A task that waits already gets the new bookmark, dependencies, and state. A task that a run took
 // already goes back into the queue: its run may not have its latest work.
 func (q Queue) Add(tasks []mergeorder.Task, by string, now time.Time) (added []string, err error) {
 	err = q.change(func(entries []Entry) []Entry {
 		for _, task := range tasks {
-			e := Entry{Task: task.Name, State: Queued, Bookmark: task.Bookmark, DependsOn: task.DependsOn, By: by, Queued: now}
+			e := Entry{Task: task.Name, State: Queued, Bookmark: task.Bookmark, DependsOn: task.DependsOn, IssueState: task.State, By: by, Queued: now}
 			i := slices.IndexFunc(entries, func(e Entry) bool { return e.Task == task.Name })
 			switch {
 			case i < 0:
@@ -70,7 +72,7 @@ func (q Queue) Add(tasks []mergeorder.Task, by string, now time.Time) (added []s
 				entries[i] = e
 				added = append(added, task.Name)
 			default:
-				entries[i].Bookmark, entries[i].DependsOn = task.Bookmark, task.DependsOn
+				entries[i].Bookmark, entries[i].DependsOn, entries[i].IssueState = task.Bookmark, task.DependsOn, task.State
 			}
 		}
 		return entries

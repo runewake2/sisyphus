@@ -130,16 +130,16 @@ func TestChangesAtTheSameTimeLoseNoTask(t *testing.T) {
 	equalTasks(t, names, got)
 }
 
-func TestAnEntryKeepsTheBookmarkAndTheDependencies(t *testing.T) {
+func TestAnEntryKeepsTheBookmarkTheDependenciesAndTheState(t *testing.T) {
 	q := OpenQueue(t.TempDir())
-	task := mergeorder.Task{Name: "a", Bookmark: "ai/a", DependsOn: []mergeorder.Dependency{{Name: "b", State: "closed"}}}
+	task := mergeorder.Task{Name: "a", State: "open", Bookmark: "ai/a", DependsOn: []mergeorder.Dependency{{Name: "b", State: "closed"}}}
 	must[[]string](t)(q.Add([]mergeorder.Task{task}, "", time.Now()))
 	// Adding a task that waits takes its new bookmark.
-	task.Bookmark = "ai/a-2"
+	task.Bookmark, task.State = "ai/a-2", "in-progress"
 	equalTasks(t, nil, must[[]string](t)(q.Add([]mergeorder.Task{task}, "", time.Now())))
 
 	taken := must[[]Entry](t)(q.Take("line-1", time.Now()))
-	if len(taken) != 1 || taken[0].Bookmark != "ai/a-2" || len(taken[0].DependsOn) != 1 || taken[0].DependsOn[0] != (mergeorder.Dependency{Name: "b", State: "closed"}) {
-		t.Errorf("want the bookmark ai/a-2 and the dependency b, got %+v", taken)
+	if len(taken) != 1 || taken[0].Bookmark != "ai/a-2" || taken[0].IssueState != "in-progress" || len(taken[0].DependsOn) != 1 || taken[0].DependsOn[0] != (mergeorder.Dependency{Name: "b", State: "closed"}) {
+		t.Errorf("want the bookmark ai/a-2, the state in-progress, and the dependency b, got %+v", taken)
 	}
 }

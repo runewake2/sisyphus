@@ -35,12 +35,12 @@ workspace, and records what it did in the repo. It does not choose the direction
   line. No change to `VERSION` or `CHANGELOG.md`.
 - A decision record for each choice that the issue did not make, when the choice changes behavior
   or a format.
-- The issue: closed with a Resolution that links to the unreleased entry, or stopped with the
-  question in Notes.
-- No broadcast of its own: when it closes the issue, `hephaestus watch` broadcasts `bookmark-ready`
-  and `issue-closed`, so that `repo-check`, the formatters, and the reviewers start.
-- The issue in the queue of the merge queue (`hephaestus queue <issue>`), after it closes, and again
-  after each fix of its bookmark that a run left out.
+- The issue: in progress, with a Resolution that links to the unreleased entry, in the queue of the
+  merge queue (`hephaestus queue <issue>`); or stopped with the question in Notes. The merge queue
+  closes it on the line that has its work.
+- No broadcast of its own: when it adds the issue to the queue, `hephaestus queue` broadcasts
+  `bookmark-ready`, so that `repo-check`, the formatters, and the reviewers start.
+- The issue in the queue again after each fix of its bookmark that a run left out.
 
 ## Works with
 
@@ -55,7 +55,7 @@ workspace, and records what it did in the repo. It does not choose the direction
 - `dba`: reviews its database work (schema, keys, indexes, queries, migrations) on request, for the
   database of the change.
 - `merge-queue`: merges its bookmark in the next run after it adds the issue to the queue, in a batch with the work of other bookmarks.
-- `technical-docs`: checks the docs after its issue closes.
+- `technical-docs`: checks the docs after its issue closes on `main`.
 
 ## Tools
 
@@ -65,7 +65,7 @@ workspace, and records what it did in the repo. It does not choose the direction
 - sisyphus, for every read and change of an issue.
 - `hephaestus messages send --role technical-docs/comments` with `messages receive`, for the review
   of comments and descriptions.
-- `hephaestus queue <issue>`, to add its closed issue to the queue of the merge queue.
+- `hephaestus queue <issue>`, to add its issue, in progress, to the queue of the merge queue.
 
 ## Ask a human
 
@@ -103,11 +103,13 @@ apply to you.
    into the changes that it names, apply its corrected descriptions with jj describe, run the
    checks again, and ask again. Stop when its verdict is clean. After three reviews, write the
    open findings in the Notes and ask a human.
-8. Close the issue with a Resolution that links to the unreleased entry. hephaestus watch then
-   broadcasts bookmark-ready and issue-closed; do not send them yourself. The reviewers that listen
-   record their results in the Notes of the issue.
-9. Add the issue to the queue of the merge queue: hephaestus queue <issue>. The merge queue merges
-   your bookmark in its next run, in a batch with other work. If the run leaves your work out, its
+8. Write the Resolution of the issue, with a link to the unreleased entry:
+   sisyphus edit <issue> resolution "<what was done>". Do not close the issue: it stays in progress
+   until its work merges.
+9. Add the issue to the queue of the merge queue: hephaestus queue <issue>. It broadcasts
+   bookmark-ready; do not send it yourself. The reviewers that listen record their results in the
+   Notes of the issue. The merge queue merges your bookmark in its next run, in a batch with other
+   work, and closes the issue on the line that has your work. If the run leaves your work out, its
    note in the issue tells why: fix the bookmark, run the checks, and add the issue again.
 10. Never move main and never push.
 
