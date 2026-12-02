@@ -1,7 +1,7 @@
 ---
 role: repo-check
 kind: tool
-command: cd "$(git rev-parse --show-toplevel 2>/dev/null || jj root)" && test -z "$(gofmt -l .)" && go vet ./... && sisyphus lint && echo "gofmt, go vet, and sisyphus lint are clean."
+command: cd "$(git rev-parse --show-toplevel 2>/dev/null || jj root)" && test -z "$(gofmt -l .)" && go vet -trimpath ./... && sisyphus lint && echo "gofmt, go vet, and sisyphus lint are clean."
 trigger: request
 on-failure: needs-human
 listens: [bookmark-ready]

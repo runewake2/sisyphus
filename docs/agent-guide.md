@@ -106,6 +106,26 @@ with `sisyphus update <name> open`, or give it to another agent with
 `sisyphus start <name> --owner <other> --take`. A claim of a removed workspace is stale and does not
 block anyone; `sisyphus claims --prune` removes it.
 
+### Build caches and workspaces
+
+Each workspace has its own path. A build tool that puts the source path into its outputs makes a
+different cache key for each workspace, so an agent in a new workspace builds and tests all of the
+code again, also the code that its change does not touch. Tell your agents how to make the outputs
+independent of the path.
+
+For Go, add this to the instructions of your agents:
+
+```markdown
+Run each `go` command with `GOFLAGS=-trimpath`, for example `GOFLAGS=-trimpath go test ./...`.
+Then all workspaces share the build and test cache. Do not add `-count=1` to an ordinary check,
+and do not run `go clean -cache` or `go clean -testcache` unless a human tells you to.
+```
+
+A cached test result stays "passed" until its code changes, so the cache can hide a flaky test. Run
+the tests one time with no cache before work lands, for example with `go test -count=1 ./...` in the
+merge queue. A tool that reads source paths at run time, for example with `runtime.Caller`, gets
+paths relative to the module with `-trimpath`.
+
 ## What sisyphus does not do for agents
 
 - It does not run agents, and it does not select the issue for an agent.

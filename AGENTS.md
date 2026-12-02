@@ -88,6 +88,26 @@ rm -rf ../workspaces/sisyphus-<workspace-name>
 
 The changes and the bookmark stay in the repo. Never forget or delete a workspace of another agent.
 
+### 6. Share the Go cache with the other workspaces
+
+All workspaces use one Go build cache. Without `-trimpath`, Go puts the absolute path of the
+workspace into each compiled package and test binary. Then the same code in two workspaces has two
+cache keys, and each new workspace compiles and tests all packages again. With `-trimpath`, a
+package that your change does not touch is a cache hit, also when another workspace built it.
+
+Run each `go` command with `GOFLAGS=-trimpath`:
+
+```bash
+GOFLAGS=-trimpath go build ./...
+GOFLAGS=-trimpath go vet ./...
+GOFLAGS=-trimpath go test ./...
+```
+
+- Do not add `-count=1` to an ordinary check. It disables the test cache. Use it only to look for a
+  flaky test. The merge queue runs each test one time with `-count=1` before work lands.
+- Do not run `go clean -cache` or `go clean -testcache` unless a human tells you to. That removes
+  the cache of all workspaces, and the next checks of all agents run in full.
+
 ## Agent checklist
 
 Complete the checklist in [[CONTRIBUTING#Checklist for every change]]. Also:
@@ -95,6 +115,7 @@ Complete the checklist in [[CONTRIBUTING#Checklist for every change]]. Also:
 - [ ] Working inside `../workspaces/sisyphus-<workspace-name>`
 - [ ] Exactly one bookmark, `samw/ai/<workspace-name>`, on the head change
 - [ ] One linear chain of changes in this workspace
+- [ ] Go commands run with `GOFLAGS=-trimpath`, with no `-count=1` and no `go clean -cache`
 - [ ] The issue was free before you started it
 - [ ] No version changed: the change has an unreleased changelog entry
 - [ ] No push and no change on the code host, unless a human asked
