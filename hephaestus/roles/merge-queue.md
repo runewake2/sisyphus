@@ -1,8 +1,8 @@
 ---
 role: merge-queue         # The id of the role: the name of this file, and the value of metadata delegate.
 kind: tool                # ai: a model does the work. tool: a program does it, with no model.
-command: hephaestus merge-queue --from-message --checks 'test -z "$(gofmt -l .)" && go vet -trimpath ./... && go test -trimpath -count=1 ./... && go run ./cmd/sisyphus lint'
-trigger: request          # request, close, or schedule, or a list of them.
+command: hephaestus merge-queue --from-message --queued --batch 8 --checks 'test -z "$(gofmt -l .)" && go vet -trimpath ./... && go test -trimpath -count=1 ./... && go run ./cmd/sisyphus lint'
+trigger: [request, schedule] # request, close, or schedule, or a list of them.
 on-failure: needs-human   # needs-human, or an AI role that gets the work that the tool cannot do.
 can-call-referendum: false
 ---
@@ -19,9 +19,13 @@ does nothing else ([[agent-delegation#Merge queue]]).
 
 ## Inputs
 
-- A task message whose data has the set of tasks: sisyphus issues, each with the bookmark of its
-  work, for example `{"tasks": ["fix-login-bug", "add-dark-mode"]}`, and optionally `onto`,
-  `name`, `checks`, and `batch`.
+- The queue of the repo: the tasks that agents and humans add with `hephaestus queue <task>`, each a
+  sisyphus issue with the bookmark of its work. Each run takes every task that waits, and tests the
+  work in batches of 8, so that work with no conflicts shares one run of the checks
+  ([[0006-the-merge-queue-takes-the-tasks-of-a-queue]]).
+- A task message, or a schedule. The data of a message can add tasks, for example
+  `{"tasks": ["fix-login-bug", "add-dark-mode"]}`, and optionally give `onto`, `name`, `checks`, and
+  `batch`. A message with no data takes only the queue.
 - The base of the merge, normally `main`.
 
 ## Outputs

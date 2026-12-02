@@ -204,7 +204,8 @@ choose the tasks, push, or change the work beyond the merge.
 
 **Input:** a set of tasks: sisyphus issues, each with the bookmark of its work (the `bookmark`
 field), whose tests pass and whose lint is clean. A human or an allowed agent gives the set, or
-delegates the tasks to `merge-queue`. The set can hold the work of humans, and branches made beside
+adds each task to the queue of the repo with `hephaestus queue`; a run with `--queued` takes every
+task that waits ([[0006-the-merge-queue-takes-the-tasks-of-a-queue]]). The set can hold the work of humans, and branches made beside
 the queue: they land on the linear branch through the same supervised merge queue (Q6), whoever did
 the work.
 
@@ -314,7 +315,7 @@ the merge queue. Each role is a role file in `hephaestus/roles/` ([[role-file]])
 
 | Role | Kind | Started by | Calls a referendum | Work it cannot do goes to | Scope as a reviewer |
 |---|---|---|---|---|---|
-| [[roles/merge-queue]] | tool | a request with a set of tasks | no | a human; a conflict to `engineer` | none |
+| [[roles/merge-queue]] | tool | a request, a schedule: the tasks of the queue, and of the request | no | a human; a conflict to `engineer` | none |
 | [[roles/repo-check]] | tool | a request, a `bookmark-ready` broadcast | no | a human | the checks of the repo (its exit code) |
 | [[roles/formatter/README]]: `formatter/<language>` | tool | a request, a `bookmark-ready` broadcast | no | a human | the format of the changed files of its language: Go, C#, YAML, JSON, or Markdown (`modify` with the formatted files) |
 | [[roles/implementer]] | ai | a request: a delegated issue | no | a human | none: it does the work |

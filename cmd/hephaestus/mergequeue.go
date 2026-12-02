@@ -27,7 +27,7 @@ type runRequest struct {
 
 func mergeQueueCommand(w workspace, findRepo func() (repo.Repo, error)) *cobra.Command {
 	var onto, name, checks, conflictsTo string
-	var fromMessage, asJSON bool
+	var fromMessage, asJSON, queued bool
 	var batch int
 	cmd := &cobra.Command{
 		Use:   "merge-queue [<task>...]",
@@ -43,7 +43,8 @@ func mergeQueueCommand(w workspace, findRepo func() (repo.Repo, error)) *cobra.C
 			"get a note, and a conflict a message to --conflicts-to, and its bookmark does not change. The result is " +
 			"the bookmark --name (default merge-queue/<date>), and each merged bookmark is rebased onto it, so that " +
 			"it is in the history of --onto when a human moves --onto to the line. It never moves --onto, and never " +
-			"pushes. With --from-message, the set of tasks " +
+			"pushes. With --queued, the run also takes every task that waits in the queue of the repo (hephaestus queue); " +
+			"each task that the run merges or leaves out leaves the queue, and the others wait again. With --from-message, the set of tasks " +
 			"comes from the data of the message on standard input, as a tool agent gives it: " +
 			`{"tasks": [...], "onto": ..., "name": ..., "checks": ..., "batch": ...}.\n\n` +
 			"Exit codes: 0 when the work of every bookmark is in the line, or was in --onto already; 2 when the run " +
@@ -51,6 +52,7 @@ func mergeQueueCommand(w workspace, findRepo func() (repo.Repo, error)) *cobra.C
 			"bookmarks is still made); 1 when the run could not happen. As a tool agent, exit code 2 stops the task " +
 			"for a human, with the report in its Notes.",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			var result *mergequeue.Report // the report of the run, when it happened
 			request := runRequest{Tasks: args, Onto: onto, Name: name, Checks: checks, Batch: batch}
 			if fromMessage {
 				if len(args) > 0 {
@@ -61,7 +63,10 @@ func mergeQueueCommand(w workspace, findRepo func() (repo.Repo, error)) *cobra.C
 					return fmt.Errorf("Standard input is not a message: %v.", err)
 				}
 				var data runRequest
-				if len(m.Data) == 0 || json.Unmarshal(m.Data, &data) != nil || len(data.Tasks) == 0 {
+				if len(m.Data) > 0 && json.Unmarshal(m.Data, &data) != nil {
+					return errors.New(`The data of the message is not an object: give the tasks in it, for example {"tasks": ["fix-login-bug"]}.`)
+				}
+				if len(data.Tasks) == 0 && !queued {
 					return errors.New(`The message has no tasks: give them in its data, for example {"tasks": ["fix-login-bug"]}.`)
 				}
 				request.Tasks = data.Tasks
@@ -81,8 +86,8 @@ func mergeQueueCommand(w workspace, findRepo func() (repo.Repo, error)) *cobra.C
 			if request.Batch < 1 {
 				return fmt.Errorf("The batch must be 1 or more, not %d.", request.Batch)
 			}
-			if len(request.Tasks) == 0 {
-				return errors.New("Give the tasks to merge.")
+			if len(request.Tasks) == 0 && !queued {
+				return errors.New("Give the tasks to merge, or take them from the queue with --queued.")
 			}
 			r, err := findRepo()
 			if err != nil {
@@ -92,6 +97,32 @@ func mergeQueueCommand(w workspace, findRepo func() (repo.Repo, error)) *cobra.C
 				if request.Name, err = freeName(r, "merge-queue/"+time.Now().Format("2006-01-02")); err != nil {
 					return err
 				}
+			}
+			if queued {
+				q := mergequeue.OpenQueue(r.SharedDir())
+				taken, err := q.Take(request.Name, time.Now())
+				if err != nil {
+					return err
+				}
+				// Each task of the queue that the run handles leaves the queue at the end. Without a
+				// result, for example after an error, they wait again.
+				var handled []string
+				defer func() {
+					if err := q.Finish(request.Name, handled); err != nil {
+						fmt.Fprintf(cmd.ErrOrStderr(), "Warning: could not update the queue %s: %v\n", q.Path, err)
+					}
+				}()
+				ready := takeable(cmd, w.directory(), taken)
+				request.Tasks = append(request.Tasks, ready...)
+				if len(request.Tasks) == 0 {
+					fmt.Fprintln(cmd.OutOrStdout(), "The queue has no task that can merge: nothing to do.")
+					return nil
+				}
+				defer func() {
+					if result != nil {
+						handled = ready
+					}
+				}()
 			}
 			tasks, err := resolveTasks(w.directory(), request.Tasks)
 			if err != nil {
@@ -104,6 +135,7 @@ func mergeQueueCommand(w workspace, findRepo func() (repo.Repo, error)) *cobra.C
 			if err != nil {
 				return err
 			}
+			result = &report
 			if report.Created {
 				// The merge happened with jj; git users of a colocated repo see the new bookmark
 				// only after an export. Best effort, as before: the line exists either way, and
@@ -129,7 +161,22 @@ func mergeQueueCommand(w workspace, findRepo func() (repo.Repo, error)) *cobra.C
 	cmd.Flags().StringVar(&conflictsTo, "conflicts-to", "engineer", "The role that gets a message about each conflict, if the message queue runs.")
 	cmd.Flags().BoolVar(&fromMessage, "from-message", false, "Read the set of tasks from the message on standard input, as a tool agent gives it.")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print the report as JSON.")
+	cmd.Flags().BoolVar(&queued, "queued", false, "Also merge every task that waits in the queue of the repo (hephaestus queue), in batches of --batch.")
 	return cmd
+}
+
+// takeable returns the tasks of the queue that the tracker in dir has. A task that it does not have,
+// for example one whose issue is only on an unmerged bookmark, waits for a later run.
+func takeable(cmd *cobra.Command, dir string, tasks []string) []string {
+	var ready []string
+	for _, task := range tasks {
+		if _, err := sisyphus.Show(dir, task); err != nil {
+			fmt.Fprintf(cmd.ErrOrStderr(), "Warning: the queued task %s waits for a later run: %v\n", task, err)
+			continue
+		}
+		ready = append(ready, task)
+	}
+	return ready
 }
 
 // freeName returns prefix, or prefix-2, prefix-3, and so on: the first that is not a bookmark yet.
