@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
 
@@ -95,7 +97,7 @@ func TestATaskThatTheRunLeavesOutLeavesTheQueue(t *testing.T) {
 func TestAnEmptyQueueIsNothingToDo(t *testing.T) {
 	r := newMergeRepo(t)
 	res := r.mustRun("merge-queue", "--queued")
-	contains(t, res.output, "The queue has no task that can merge")
+	contains(t, res.output, "The queue is empty: nothing to do")
 	equal(t, 1, r.run("merge-queue").exit)
 }
 
@@ -134,5 +136,26 @@ func TestTheMergeQueueAgentTakesTheQueueWithAnEmptyRequest(t *testing.T) {
 
 	equal(t, "done", results[0].Status)
 	equal(t, "2", r.gitOut("rev-list", "--count", "main..mq/agent"))
+	equal(t, 0, len(r.queue()))
+}
+
+func TestAQueuedTaskMergesWhenTheTrackerOfTheRunDoesNotHaveIt(t *testing.T) {
+	r := newMergeRepo(t, "base-task-work", "top-task-work")
+	r.branch("ai/base", "main", "2026-10-02T10:00:00", map[string]string{"base.txt": "base\n"})
+	r.branch("ai/top", "main", "2026-10-01T10:00:00", map[string]string{"top.txt": "top\n"})
+	r.task("base-task-work", "ai/base")
+	r.task("top-task-work", "ai/top", "base-task-work")
+	r.mustRun("queue", "top-task-work", "base-task-work")
+	// The implementer closed the issues in its own workspace: the tracker of the run does not have them.
+	for _, name := range []string{"base-task-work", "top-task-work"} {
+		if err := os.Remove(filepath.Join(r.root, "issues", "closed", name+".md")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	report := r.mergeQueue("--queued", "--batch", "8", "--name", "mq/test")
+
+	// ai/top is older, but the dependency from the queue puts ai/base first.
+	equalStrings(t, []string{"ai/base", "ai/top"}, mergedBookmarks(report))
 	equal(t, 0, len(r.queue()))
 }

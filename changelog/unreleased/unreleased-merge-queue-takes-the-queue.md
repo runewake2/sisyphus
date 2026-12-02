@@ -3,7 +3,7 @@
 - Date: 2026-12-02
 - Bookmark: samw/ai/merge-queue-queued
 - Components: hephaestus
-- Changelog: `hephaestus queue <task>...` adds tasks to a queue that every workspace of the repo sees. `hephaestus merge-queue --queued` takes every task that waits, and the role `merge-queue` now runs with `--queued --batch 8` on a request or a schedule, so that up to 8 bookmarks with no conflicts share one run of the checks.
+- Changelog: `hephaestus queue <task>...` adds tasks to a queue that every workspace of the repo sees. The role `implementer` adds its task when it closes the issue. `hephaestus merge-queue --queued` takes every task that waits, and the role `merge-queue` now runs with `--queued --batch 8` on a request or a schedule, so that up to 8 bookmarks with no conflicts share one run of the checks.
 
 ## Summary
 
@@ -18,6 +18,7 @@ cost a full run of the checks.
 - `cmd/hephaestus`: the command `queue`, and the flag `--queued` of `merge-queue`. A message with no
   tasks takes only the queue.
 - `hephaestus/roles/merge-queue.md`: `--queued --batch 8`, and the trigger `schedule`.
+- `hephaestus/roles/implementer.md`: add the issue to the queue after the close.
 
 ## Decisions
 

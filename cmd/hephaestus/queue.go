@@ -12,7 +12,6 @@ import (
 
 	"github.com/runewake2/sisyphus/internal/hephaestus/mergequeue"
 	"github.com/runewake2/sisyphus/internal/hephaestus/repo"
-	"github.com/runewake2/sisyphus/internal/hephaestus/sisyphus"
 )
 
 func queueCommand(w workspace, findRepo func() (repo.Repo, error)) *cobra.Command {
@@ -22,7 +21,9 @@ func queueCommand(w workspace, findRepo func() (repo.Repo, error)) *cobra.Comman
 		Short: "Add tasks to the queue of the merge queue, or list the queue.",
 		Long: "Add each task to the queue of the merge queue: a sisyphus issue with the bookmark of its work. The " +
 			"queue is in the shared hephaestus directory of the repo, so a task that one workspace adds is in the " +
-			"queue of every workspace at once. hephaestus merge-queue --queued takes every task that waits, and " +
+			"queue of every workspace at once. Each entry keeps the bookmark and the dependencies of the task, so that a " +
+			"run whose tracker does not have the issue yet, because it is only on the bookmark, can merge it. " +
+			"hephaestus merge-queue --queued takes every task that waits, and " +
 			"merges them in batches, so that work that does not conflict shares one run of the checks. Each task " +
 			"that the run merges or leaves out leaves the queue: add it again after a fix. A task that a run took " +
 			"already goes back into the queue, for a later run with its new work.\n\n" +
@@ -53,24 +54,22 @@ func queueCommand(w workspace, findRepo func() (repo.Repo, error)) *cobra.Comman
 					}
 				}
 			case len(args) > 0:
-				var names []string
-				for _, task := range args {
-					detail, err := sisyphus.Show(w.directory(), task)
-					if err != nil {
-						return err
-					}
-					if detail.Bookmark == "" {
-						return fmt.Errorf("The task %s has no bookmark: the merge queue merges the bookmark of a task. Set it with: sisyphus update %s --bookmark <bookmark>", detail.Name, detail.Name)
-					}
-					names = append(names, detail.Name)
-				}
-				added, err := q.Add(names, os.Getenv("SISYPHUS_OWNER"), time.Now())
+				tasks, err := resolveTasks(w.directory(), args)
 				if err != nil {
 					return err
 				}
-				for _, task := range names {
-					if !slices.Contains(added, task) {
-						fmt.Fprintf(cmd.ErrOrStderr(), "%s is in the queue already.\n", task)
+				for _, task := range tasks {
+					if task.Bookmark == "" {
+						return fmt.Errorf("The task %s has no bookmark: the merge queue merges the bookmark of a task. Set it with: sisyphus update %s --bookmark <bookmark>", task.Name, task.Name)
+					}
+				}
+				added, err := q.Add(tasks, os.Getenv("SISYPHUS_OWNER"), time.Now())
+				if err != nil {
+					return err
+				}
+				for _, task := range tasks {
+					if !slices.Contains(added, task.Name) {
+						fmt.Fprintf(cmd.ErrOrStderr(), "%s is in the queue already.\n", task.Name)
 					}
 				}
 			}

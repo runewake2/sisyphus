@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/runewake2/sisyphus/internal/hephaestus/mergeorder"
 )
 
 // QueueFile is the name of the queue of tasks in the shared directory of the repo. Each workspace of
@@ -23,10 +25,14 @@ const (
 
 // Entry is one task in the queue.
 type Entry struct {
-	Task   string    `json:"task"`
-	State  string    `json:"state"`
-	By     string    `json:"by,omitempty"`
-	Queued time.Time `json:"queued"`
+	Task  string `json:"task"`
+	State string `json:"state"`
+	// Bookmark and DependsOn are what the issue had when it was added. A run whose tracker does not
+	// have the issue, because it is only on the bookmark of its work, merges from them.
+	Bookmark  string                  `json:"bookmark,omitempty"`
+	DependsOn []mergeorder.Dependency `json:"depends-on,omitempty"`
+	By        string                  `json:"by,omitempty"`
+	Queued    time.Time               `json:"queued"`
 	// Run is the line of the run that took the task, and Since when it took it.
 	Run   string    `json:"run,omitempty"`
 	Since time.Time `json:"since,omitzero"`
@@ -48,19 +54,23 @@ func (q Queue) List() ([]Entry, error) {
 	return q.read()
 }
 
-// Add puts each task at the end of the queue, and returns the tasks that were not in it yet. A
-// task that a run took already goes back into the queue: its run may not have its latest work.
-func (q Queue) Add(tasks []string, by string, now time.Time) (added []string, err error) {
+// Add puts each task at the end of the queue, and returns the names of the tasks that were not in
+// it yet. A task that waits already gets the new bookmark and dependencies. A task that a run took
+// already goes back into the queue: its run may not have its latest work.
+func (q Queue) Add(tasks []mergeorder.Task, by string, now time.Time) (added []string, err error) {
 	err = q.change(func(entries []Entry) []Entry {
 		for _, task := range tasks {
-			i := slices.IndexFunc(entries, func(e Entry) bool { return e.Task == task })
+			e := Entry{Task: task.Name, State: Queued, Bookmark: task.Bookmark, DependsOn: task.DependsOn, By: by, Queued: now}
+			i := slices.IndexFunc(entries, func(e Entry) bool { return e.Task == task.Name })
 			switch {
 			case i < 0:
-				entries = append(entries, Entry{Task: task, State: Queued, By: by, Queued: now})
-				added = append(added, task)
+				entries = append(entries, e)
+				added = append(added, task.Name)
 			case entries[i].State == Running:
-				entries[i] = Entry{Task: task, State: Queued, By: by, Queued: now}
-				added = append(added, task)
+				entries[i] = e
+				added = append(added, task.Name)
+			default:
+				entries[i].Bookmark, entries[i].DependsOn = task.Bookmark, task.DependsOn
 			}
 		}
 		return entries
@@ -86,17 +96,17 @@ func (q Queue) Remove(tasks []string) (removed []string, err error) {
 
 // Take gives the tasks that wait, and only those, to the run: they are running until Finish. A
 // second run at the same time takes none of them.
-func (q Queue) Take(run string, now time.Time) (tasks []string, err error) {
+func (q Queue) Take(run string, now time.Time) (taken []Entry, err error) {
 	err = q.change(func(entries []Entry) []Entry {
 		for i, e := range entries {
 			if e.State == Queued {
 				entries[i].State, entries[i].Run, entries[i].Since = Running, run, now
-				tasks = append(tasks, e.Task)
+				taken = append(taken, entries[i])
 			}
 		}
 		return entries
 	})
-	return tasks, err
+	return taken, err
 }
 
 // Finish ends the part of run in the queue. done names the tasks that the run handled: merged, or

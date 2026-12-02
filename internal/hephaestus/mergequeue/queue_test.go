@@ -1,6 +1,7 @@
 package mergequeue
 
 import (
+	"github.com/runewake2/sisyphus/internal/hephaestus/mergeorder"
 	"slices"
 	"sync"
 	"testing"
@@ -20,6 +21,23 @@ func tasksIn(t *testing.T, q Queue, state string) []string {
 		}
 	}
 	return tasks
+}
+
+// tasks returns a task with a bookmark for each name.
+func tasks(names ...string) []mergeorder.Task {
+	var list []mergeorder.Task
+	for _, name := range names {
+		list = append(list, mergeorder.Task{Name: name, Bookmark: "ai/" + name})
+	}
+	return list
+}
+
+func names(entries []Entry) []string {
+	var list []string
+	for _, e := range entries {
+		list = append(list, e.Task)
+	}
+	return list
 }
 
 // must returns a function that fails the test on an error, and returns the value.
@@ -43,22 +61,22 @@ func equalTasks(t *testing.T, want, got []string) {
 func TestARunTakesTheWaitingTasksOnce(t *testing.T) {
 	q := OpenQueue(t.TempDir())
 	now := time.Now()
-	equalTasks(t, []string{"a", "b"}, must[[]string](t)(q.Add([]string{"a", "b", "a"}, "alice", now)))
-	equalTasks(t, nil, must[[]string](t)(q.Add([]string{"b"}, "bob", now))) // in the queue already
+	equalTasks(t, []string{"a", "b"}, must[[]string](t)(q.Add(tasks("a", "b", "a"), "alice", now)))
+	equalTasks(t, nil, must[[]string](t)(q.Add(tasks("b"), "bob", now))) // in the queue already
 
-	equalTasks(t, []string{"a", "b"}, must[[]string](t)(q.Take("line-1", now)))
-	equalTasks(t, []string{"c"}, must[[]string](t)(q.Add([]string{"c"}, "", now)))
+	equalTasks(t, []string{"a", "b"}, names(must[[]Entry](t)(q.Take("line-1", now))))
+	equalTasks(t, []string{"c"}, must[[]string](t)(q.Add(tasks("c"), "", now)))
 	// A second run takes only what the first did not.
-	equalTasks(t, []string{"c"}, must[[]string](t)(q.Take("line-2", now)))
+	equalTasks(t, []string{"c"}, names(must[[]Entry](t)(q.Take("line-2", now))))
 	equalTasks(t, []string{"a", "b", "c"}, tasksIn(t, q, Running))
 }
 
 func TestFinishRemovesTheHandledTasksAndPutsBackTheRest(t *testing.T) {
 	q := OpenQueue(t.TempDir())
 	now := time.Now()
-	must[[]string](t)(q.Add([]string{"a", "b"}, "", now))
-	must[[]string](t)(q.Take("line-1", now))
-	must[[]string](t)(q.Add([]string{"c"}, "", now))
+	must[[]string](t)(q.Add(tasks("a", "b"), "", now))
+	must[[]Entry](t)(q.Take("line-1", now))
+	must[[]string](t)(q.Add(tasks("c"), "", now))
 
 	if err := q.Finish("line-1", []string{"a"}); err != nil {
 		t.Fatal(err)
@@ -75,10 +93,10 @@ func TestFinishRemovesTheHandledTasksAndPutsBackTheRest(t *testing.T) {
 func TestATaskThatARunTookCanBeAddedAgain(t *testing.T) {
 	q := OpenQueue(t.TempDir())
 	now := time.Now()
-	must[[]string](t)(q.Add([]string{"a"}, "", now))
-	must[[]string](t)(q.Take("line-1", now))
+	must[[]string](t)(q.Add(tasks("a"), "", now))
+	must[[]Entry](t)(q.Take("line-1", now))
 
-	equalTasks(t, []string{"a"}, must[[]string](t)(q.Add([]string{"a"}, "alice", now)))
+	equalTasks(t, []string{"a"}, must[[]string](t)(q.Add(tasks("a"), "alice", now)))
 	// The run that took it does not remove it: its new work is not in that run.
 	if err := q.Finish("line-1", []string{"a"}); err != nil {
 		t.Fatal(err)
@@ -88,7 +106,7 @@ func TestATaskThatARunTookCanBeAddedAgain(t *testing.T) {
 
 func TestRemoveTakesTasksOutOfTheQueue(t *testing.T) {
 	q := OpenQueue(t.TempDir())
-	must[[]string](t)(q.Add([]string{"a", "b"}, "", time.Now()))
+	must[[]string](t)(q.Add(tasks("a", "b"), "", time.Now()))
 	equalTasks(t, []string{"a"}, must[[]string](t)(q.Remove([]string{"a", "x"})))
 	equalTasks(t, []string{"b"}, tasksIn(t, q, Queued))
 }
@@ -101,7 +119,7 @@ func TestChangesAtTheSameTimeLoseNoTask(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := q.Add([]string{name}, "", time.Now()); err != nil {
+			if _, err := q.Add(tasks(name), "", time.Now()); err != nil {
 				t.Error(err)
 			}
 		}()
@@ -110,4 +128,18 @@ func TestChangesAtTheSameTimeLoseNoTask(t *testing.T) {
 	got := tasksIn(t, q, Queued)
 	slices.Sort(got)
 	equalTasks(t, names, got)
+}
+
+func TestAnEntryKeepsTheBookmarkAndTheDependencies(t *testing.T) {
+	q := OpenQueue(t.TempDir())
+	task := mergeorder.Task{Name: "a", Bookmark: "ai/a", DependsOn: []mergeorder.Dependency{{Name: "b", State: "closed"}}}
+	must[[]string](t)(q.Add([]mergeorder.Task{task}, "", time.Now()))
+	// Adding a task that waits takes its new bookmark.
+	task.Bookmark = "ai/a-2"
+	equalTasks(t, nil, must[[]string](t)(q.Add([]mergeorder.Task{task}, "", time.Now())))
+
+	taken := must[[]Entry](t)(q.Take("line-1", time.Now()))
+	if len(taken) != 1 || taken[0].Bookmark != "ai/a-2" || len(taken[0].DependsOn) != 1 || taken[0].DependsOn[0] != (mergeorder.Dependency{Name: "b", State: "closed"}) {
+		t.Errorf("want the bookmark ai/a-2 and the dependency b, got %+v", taken)
+	}
 }

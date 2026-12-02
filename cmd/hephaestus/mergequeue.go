@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/runewake2/sisyphus/internal/hephaestus/mergeorder"
 	"github.com/runewake2/sisyphus/internal/hephaestus/mergequeue"
 	"github.com/runewake2/sisyphus/internal/hephaestus/mq"
 	"github.com/runewake2/sisyphus/internal/hephaestus/repo"
@@ -52,7 +53,8 @@ func mergeQueueCommand(w workspace, findRepo func() (repo.Repo, error)) *cobra.C
 			"bookmarks is still made); 1 when the run could not happen. As a tool agent, exit code 2 stops the task " +
 			"for a human, with the report in its Notes.",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			var result *mergequeue.Report // the report of the run, when it happened
+			var result *mergequeue.Report   // the report of the run, when it happened
+			var fromQueue []mergeorder.Task // queued tasks that the tracker does not have
 			request := runRequest{Tasks: args, Onto: onto, Name: name, Checks: checks, Batch: batch}
 			if fromMessage {
 				if len(args) > 0 {
@@ -112,11 +114,19 @@ func mergeQueueCommand(w workspace, findRepo func() (repo.Repo, error)) *cobra.C
 						fmt.Fprintf(cmd.ErrOrStderr(), "Warning: could not update the queue %s: %v\n", q.Path, err)
 					}
 				}()
-				ready := takeable(cmd, w.directory(), taken)
-				request.Tasks = append(request.Tasks, ready...)
-				if len(request.Tasks) == 0 {
-					fmt.Fprintln(cmd.OutOrStdout(), "The queue has no task that can merge: nothing to do.")
+				if len(request.Tasks) == 0 && len(taken) == 0 {
+					fmt.Fprintln(cmd.OutOrStdout(), "The queue is empty: nothing to do.")
 					return nil
+				}
+				var ready []string
+				for _, e := range taken {
+					ready = append(ready, e.Task)
+					if _, err := sisyphus.Show(w.directory(), e.Task); err == nil {
+						request.Tasks = append(request.Tasks, e.Task) // the tracker has it: read it fresh
+					} else {
+						// The issue is only on the bookmark of its work: merge from what the queue has.
+						fromQueue = append(fromQueue, mergeorder.Task{Name: e.Task, State: "closed", Bookmark: e.Bookmark, DependsOn: e.DependsOn})
+					}
 				}
 				defer func() {
 					if result != nil {
@@ -128,6 +138,7 @@ func mergeQueueCommand(w workspace, findRepo func() (repo.Repo, error)) *cobra.C
 			if err != nil {
 				return err
 			}
+			tasks = append(tasks, fromQueue...)
 			report, err := mergequeue.Run(cmd.Context(), mergequeue.Options{
 				Repo: r, Tasks: tasks, Base: request.Onto, Name: request.Name, Checks: request.Checks, Batch: request.Batch,
 				Out: cmd.ErrOrStderr(), Now: time.Now,
@@ -163,20 +174,6 @@ func mergeQueueCommand(w workspace, findRepo func() (repo.Repo, error)) *cobra.C
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print the report as JSON.")
 	cmd.Flags().BoolVar(&queued, "queued", false, "Also merge every task that waits in the queue of the repo (hephaestus queue), in batches of --batch.")
 	return cmd
-}
-
-// takeable returns the tasks of the queue that the tracker in dir has. A task that it does not have,
-// for example one whose issue is only on an unmerged bookmark, waits for a later run.
-func takeable(cmd *cobra.Command, dir string, tasks []string) []string {
-	var ready []string
-	for _, task := range tasks {
-		if _, err := sisyphus.Show(dir, task); err != nil {
-			fmt.Fprintf(cmd.ErrOrStderr(), "Warning: the queued task %s waits for a later run: %v\n", task, err)
-			continue
-		}
-		ready = append(ready, task)
-	}
-	return ready
 }
 
 // freeName returns prefix, or prefix-2, prefix-3, and so on: the first that is not a bookmark yet.

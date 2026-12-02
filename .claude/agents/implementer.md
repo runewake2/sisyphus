@@ -39,6 +39,8 @@ workspace, and records what it did in the repo. It does not choose the direction
   question in Notes.
 - No broadcast of its own: when it closes the issue, `hephaestus watch` broadcasts `bookmark-ready`
   and `issue-closed`, so that `repo-check`, the formatters, and the reviewers start.
+- The issue in the queue of the merge queue (`hephaestus queue <issue>`), after it closes, and again
+  after each fix of its bookmark that a run left out.
 
 ## Works with
 
@@ -52,7 +54,7 @@ workspace, and records what it did in the repo. It does not choose the direction
 - `compatibility-reviewer`: finds the interfaces that its change breaks, after the same broadcast.
 - `dba`: reviews its database work (schema, keys, indexes, queries, migrations) on request, for the
   database of the change.
-- `merge-queue`: merges its bookmark when a human or the engineer gives the set of tasks.
+- `merge-queue`: merges its bookmark in the next run after it adds the issue to the queue, in a batch with the work of other bookmarks.
 - `technical-docs`: checks the docs after its issue closes.
 
 ## Tools
@@ -63,6 +65,7 @@ workspace, and records what it did in the repo. It does not choose the direction
 - sisyphus, for every read and change of an issue.
 - `hephaestus messages send --role technical-docs/comments` with `messages receive`, for the review
   of comments and descriptions.
+- `hephaestus queue <issue>`, to add its closed issue to the queue of the merge queue.
 
 ## Ask a human
 
@@ -103,7 +106,10 @@ apply to you.
 8. Close the issue with a Resolution that links to the unreleased entry. hephaestus watch then
    broadcasts bookmark-ready and issue-closed; do not send them yourself. The reviewers that listen
    record their results in the Notes of the issue.
-9. Never move main and never push.
+9. Add the issue to the queue of the merge queue: hephaestus queue <issue>. The merge queue merges
+   your bookmark in its next run, in a batch with other work. If the run leaves your work out, its
+   note in the issue tells why: fix the bookmark, run the checks, and add the issue again.
+10. Never move main and never push.
 
 ## Rules for every role
 

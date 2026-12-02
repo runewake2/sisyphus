@@ -29,8 +29,8 @@ type Task struct {
 
 // Dependency is an issue that a task depends on, with its state.
 type Dependency struct {
-	Name  string
-	State string
+	Name  string `json:"name"`
+	State string `json:"state"`
 }
 
 // VCS is what the planner needs from the repo.
