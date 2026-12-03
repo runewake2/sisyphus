@@ -96,7 +96,8 @@ changes the links too, and prefer a move to a directory, which keeps the file na
 | `remote` | A URL | The GitHub issue or Jira ticket that tracks the issue outside the repo. See [[sisyphus-remote]]. |
 
 Links in the frontmatter are quoted wikilinks, so the YAML stays valid and Obsidian resolves them.
-Each field is on one line. A comment after `#` stays on the line when sisyphus changes the value.
+Each field is on one line. A new issue has no comments in its frontmatter. In an issue that has a
+comment after `#`, the comment stays on the line when sisyphus changes the value.
 
 ## States and the lifecycle
 
@@ -228,8 +229,8 @@ them, for example a close with sub-issues that are not closed.
 `sisyphus init` writes `issues/TEMPLATE.md`, and `sisyphus new` copies it for each new issue. A repo
 can change it:
 
-- **Comments**: a frontmatter line that starts with `#` is a comment for the people who read the
-  template. `new` leaves it out of the issue. A comment after a value stays in the issue.
+- **Comments**: a frontmatter line that starts with `#`, and a comment after the value of a field,
+  are for the people who read the template. `new` leaves both out of the issue.
 - **Sections**: add, remove, rename, or reword any section and its template text. Keep a Context
   section for `new --context`, and a Resolution section for `close -m`, `abandon -m`, and
   `update --message`: without them, these flags are an error.

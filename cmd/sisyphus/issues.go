@@ -104,6 +104,16 @@ func baseName(name string) string {
 	return name[strings.LastIndex(name, "/")+1:]
 }
 
+// withoutFieldComment removes the inline comment of a frontmatter field line, because the template
+// documents the fields and an issue must not repeat that documentation.
+func withoutFieldComment(line string) string {
+	f, ok := issuefile.ParseField(line)
+	if !ok || f.Comment == "" {
+		return line
+	}
+	return strings.TrimRight(strings.TrimSuffix(line, f.Comment), " \t")
+}
+
 func newIssue(root string, o newOptions, warnings io.Writer) (string, error) {
 	x := newIndex(root)
 	if o.name == "" && o.title != nil {
@@ -178,6 +188,9 @@ func newIssue(root string, o newOptions, warnings io.Writer) (string, error) {
 	doc.Front = slices.DeleteFunc(doc.Front, func(line string) bool {
 		return strings.HasPrefix(strings.TrimSpace(line), "#")
 	})
+	for i, line := range doc.Front {
+		doc.Front[i] = withoutFieldComment(line)
+	}
 
 	title := capitalize(strings.ReplaceAll(baseName(o.name), "-", " "))
 	if o.title != nil {

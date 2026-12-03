@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/runewake2/sisyphus/internal/issuefile"
 	"github.com/runewake2/sisyphus/internal/issues"
 )
 
@@ -35,14 +36,21 @@ func TestNewCreatesAnOpenIssueFromTheTemplate(t *testing.T) {
 	isTrue(t, slices.ContainsFunc(doc.Body, func(l string) bool { return l == "# Retry backoff" }), "the body has the title")
 }
 
-func TestNewRemovesTemplateInstructionsAndKeepsInlineComments(t *testing.T) {
+func TestNewLeavesTheFieldCommentsOutOfTheIssue(t *testing.T) {
 	r := newTestRepo(t)
-	r.mustRun("new", "retry-backoff")
+	r.mustRun("new", "retry-backoff", "--title", "Retry #42 with backoff", "--owner", "alice", "--state", "in-progress", "--bookmark", "ai/work")
 
-	doc := r.frontmatter("issues/open/retry-backoff.md")
+	doc := r.frontmatter("issues/in-progress/retry-backoff.md")
 
-	isTrue(t, !slices.ContainsFunc(doc.Front, func(l string) bool { return strings.HasPrefix(strings.TrimSpace(l), "#") }), "no instruction lines")
-	isTrue(t, slices.ContainsFunc(doc.Front, func(l string) bool { return strings.HasPrefix(l, "state: open ") && strings.Contains(l, " # ") }), "the state line keeps its comment")
+	for _, line := range doc.Front {
+		f, ok := issuefile.ParseField(line)
+		isTrue(t, ok, "a field line: "+line)
+		equal(t, "", f.Comment)
+		equal(t, strings.TrimRight(line, " \t"), line)
+	}
+	equal(t, "Retry #42 with backoff", doc.Get("title"))
+	equal(t, "alice", doc.Get("owner"))
+	equal(t, "in-progress", doc.Get("state"))
 }
 
 func TestNewSetsTheGivenOptions(t *testing.T) {

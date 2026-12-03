@@ -337,7 +337,7 @@ func TestUpdateCorrectsAStateFieldThatDoesNotMatchTheDirectory(t *testing.T) {
 	r := newTestRepo(t)
 	createUpdateTarget(r)
 	path := "issues/open/" + updateTarget + ".md"
-	r.write(path, strings.Replace(r.read(path), "state: open ", "state: closed ", 1))
+	r.write(path, strings.Replace(r.read(path), "state: open\n", "state: closed\n", 1))
 
 	res := r.run("update", updateTarget, "in-progress", "--bookmark", "ai/work", "--owner", "alice")
 
@@ -349,12 +349,14 @@ func TestUpdateCorrectsAStateFieldThatDoesNotMatchTheDirectory(t *testing.T) {
 func TestUpdateKeepsInlineCommentsAndTheBody(t *testing.T) {
 	r := newTestRepo(t)
 	createUpdateTarget(r)
-	before := r.frontmatter("issues/open/" + updateTarget + ".md")
+	path := "issues/open/" + updateTarget + ".md"
+	r.write(path, strings.Replace(r.read(path), "state: open\n", "state: open            # open | in-progress | closed\n", 1))
+	before := r.frontmatter(path)
 
 	r.mustRun("update", updateTarget, "in-progress", "--bookmark", "ai/work")
 
 	after := r.frontmatter("issues/in-progress/" + updateTarget + ".md")
-	isTrue(t, slices.ContainsFunc(after.Front, func(l string) bool { return strings.HasPrefix(l, "state: in-progress ") && strings.Contains(l, " # ") }), "the state line keeps its comment")
+	isTrue(t, slices.ContainsFunc(after.Front, func(l string) bool { return l == "state: in-progress     # open | in-progress | closed" }), "the state line keeps its comment in its column")
 	equalSlices(t, before.Body, after.Body)
 	equal(t, len(before.Front), len(after.Front))
 }

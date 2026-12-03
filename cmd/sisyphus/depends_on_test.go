@@ -49,7 +49,9 @@ func TestDependsOnAddsAndRemovesOneDependency(t *testing.T) {
 	equal(t, 0, addAnother.exit)
 	doc := r.frontmatter("issues/in-progress/depends-on-test.md")
 	equal(t, `["[[blocking-issue-test]]", "[[other-blocking-issue-test]]"]`, doc.Get("depends-on"))
-	isTrue(t, slices.ContainsFunc(doc.Front, func(l string) bool { return strings.HasPrefix(l, "depends-on: ") && strings.Contains(l, " # ") }), "the line keeps its comment")
+	isTrue(t, slices.ContainsFunc(doc.Front, func(l string) bool {
+		return l == `depends-on: ["[[blocking-issue-test]]", "[[other-blocking-issue-test]]"]`
+	}), "the line holds only the field")
 
 	removeOne := r.run("depends-on", "depends-on-test", "blocking-issue-test", "--clear")
 	equal(t, 0, removeOne.exit)

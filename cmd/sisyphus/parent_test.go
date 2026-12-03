@@ -62,7 +62,7 @@ func TestParentSetsAndClearsTheParent(t *testing.T) {
 	equal(t, "issues/in-progress/child-issue-test.md", strings.TrimSpace(set.output))
 	doc := r.frontmatter("issues/in-progress/child-issue-test.md")
 	equal(t, "[[parent-issue-test]]", doc.Get("parent"))
-	isTrue(t, slices.ContainsFunc(doc.Front, func(l string) bool { return strings.HasPrefix(l, "parent: ") && strings.Contains(l, " # ") }), "the parent line keeps its comment")
+	isTrue(t, slices.ContainsFunc(doc.Front, func(l string) bool { return l == `parent: "[[parent-issue-test]]"` }), "the parent line holds only the field")
 
 	clear := r.run("parent", "child-issue-test", "--clear")
 

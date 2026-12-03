@@ -47,4 +47,6 @@ writes the file by hand. See also [[align-template-comments]].
 
 ## Notes
 
+2026-12-03: [[0035-new-issues-omit-field-comments]] decides that the comments stay only in `TEMPLATE.md`. [[new-omits-template-comments]] changes `new`, so a new issue has no comments, and `close` and `abandon` need no change. The work that remains: a command or a lint option that removes the comments from the issues that already have them.
+
 ## Resolution

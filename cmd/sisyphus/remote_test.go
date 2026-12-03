@@ -47,7 +47,7 @@ func TestRemoteSetsAndClearsTheRemote(t *testing.T) {
 	equal(t, "issues/in-progress/remote-issue-test.md", strings.TrimSpace(set.output))
 	doc := r.frontmatter("issues/in-progress/remote-issue-test.md")
 	equal(t, "https://github.com/acme/widgets/issues/42", doc.Get("remote"))
-	isTrue(t, slices.ContainsFunc(doc.Front, func(l string) bool { return strings.HasPrefix(l, "remote: ") && strings.Contains(l, " # ") }), "the remote line keeps its comment")
+	isTrue(t, slices.ContainsFunc(doc.Front, func(l string) bool { return l == `remote: "https://github.com/acme/widgets/issues/42"` }), "the remote line holds only the field")
 
 	clear := r.run("remote", "remote-issue-test", "--clear")
 

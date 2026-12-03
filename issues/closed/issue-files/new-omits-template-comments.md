@@ -1,12 +1,12 @@
 ---
 title: "Leave the template field comments out of new issues"
-state: in-progress     # open | in-progress | closed. Must match the directory of the file.
-resolution:            # completed | abandoned. Set this only when state is closed.
+state: closed          # open | in-progress | closed. Must match the directory of the file.
+resolution: completed  # completed | abandoned. Set this only when state is closed.
 priority: medium       # critical | high | medium | low
 effort: small          # small | medium | large | x-large
 tags: [feature, issue-files] # The components that the work touches, for example [widget-scheduler, plan]
 created: 2026-12-03
-closed:                # YYYY-MM-DD. Set this only when state is closed.
+closed: 2026-12-03     # YYYY-MM-DD. Set this only when state is closed.
 owner: corp-3c/new-omits-template-comments # The person or agent working on the issue. Cleared when the issue returns to open.
 approver:              # The person or agent who accepts the issue when it closes.
 bookmark: samw/ai/new-omits-template-comments # samw/ai/<workspace-name> of the agent that does the work. Set this when work starts.
@@ -32,16 +32,18 @@ The issue template has a comment after the value of each field, for example `own
 - A change to a comment in the template changes only the new issues, so old and new issues disagree. [[align-template-comments]] had to change the comment column, and the existing issues kept the old column.
 - [[issue-format]] and the template itself already describe every field.
 
+[[strip-frontmatter-comments]] asks for a decision on where the comments stay, and for a way to remove them from existing issues. This issue makes the decision and changes `new`. The removal from existing issues stays in [[strip-frontmatter-comments]].
+
 Related: [[keep-templates-in-step]] and [[template-header-points-to-new]] change the same template files. [[multiple-issue-templates]] adds more templates, and each one must get the same behavior.
 
 ## Acceptance criteria
 
-- [ ] A new issue has no inline comment on a frontmatter line.
+- [x] A new issue has no inline comment on a frontmatter line. [last-run:: 2026-12-03] ✅ 2026-12-03
   check: `go test -count=1 -run TestNewLeavesTheFieldCommentsOutOfTheIssue ./cmd/sisyphus/`
-- [ ] An update of an issue that has inline comments keeps them in their column.
+- [x] An update of an issue that has inline comments keeps them in their column. [last-run:: 2026-12-03] ✅ 2026-12-03
   check: `go test -count=1 -run TestUpdateKeepsInlineCommentsAndTheBody ./cmd/sisyphus/`
-- [ ] [[sisyphus-new]] and [[issue-format]] describe the behavior, and a decision record gives the reason.
-- [ ] The tests of the repo pass.
+- [x] [[sisyphus-new]] and [[issue-format]] describe the behavior, and a decision record gives the reason. ✅ 2026-12-03
+- [x] The tests of the repo pass. [last-run:: 2026-12-03] ✅ 2026-12-03
   check: `go test ./...`
 
 ## Out of scope
@@ -55,9 +57,7 @@ Related: [[keep-templates-in-step]] and [[template-header-points-to-new]] change
 
 ## Resolution
 
-<Complete this section when you close the issue.
-- Completed: tell what was done. Link to the changelog version and the decision records, for example `[[0.0.5]]`.
-- Abandoned: tell why the work stopped. Link to the issue or decision that replaces it, if one exists.>
+Done in [[unreleased-new-omits-template-comments]]. `sisyphus new` removes the comment after the value of each frontmatter field of the template. An existing issue keeps its comments, and a command that changes a field keeps the comment in its column. [[0035-new-issues-omit-field-comments]] records the decision. The removal of the comments from existing issues stays in [[strip-frontmatter-comments]].
 
 ## Checks
 

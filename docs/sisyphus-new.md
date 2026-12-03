@@ -50,7 +50,7 @@ error that gives the command to use instead.
    `--remote` must be a URL; `--title` must not be empty and must not
    have a line break, a tab, or another control character.
 3. Copies `issues/TEMPLATE.md` from the repo, drops its instruction comments (the `#` lines at the
-   top of the frontmatter), and fills in the fields. Inline comments on field lines stay.
+   top of the frontmatter) and the comment after the value of each field, and fills in the fields.
 4. Sets `created` to today and, for a closed issue, `closed` to today.
 5. Replaces `# <Title>` in the body with the title, and the Context placeholder with `--context`.
 6. Writes the file to `issues/<state>/<name>.md`, and creates its subdirectories.
