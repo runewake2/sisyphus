@@ -453,6 +453,9 @@ func updateIssue(root, reference, state string, o updateOptions, warnings io.Wri
 		if section, ok := markdown.Section(doc.Body, "Resolution"); ok && isPlaceholder(section) {
 			warn(warnings, fmt.Sprintf("The Resolution section of '%s' holds no text. Complete it with: sisyphus edit %s resolution \"<text>\"", name, name))
 		}
+		if resolution == "completed" {
+			warnUnmetCriteria(doc.Body, name, warnings)
+		}
 	}
 
 	destination := issues.FilePath(root, state, name)

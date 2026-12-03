@@ -48,6 +48,8 @@ A flag you do not give leaves its field as it is, except where the rules below s
   [[0018-undo-a-mistaken-close]].
 - Closing sets `resolution` (default `completed`) and sets `closed` to today. Any other state
   clears both.
+- A close with the resolution `completed` warns about each acceptance criterion that is not ticked,
+  as [[sisyphus-close]] does.
 - `--resolution` with a new state other than `closed` is an error.
 - If the issue's `state` field does not match its directory, `update` warns and corrects both.
 

@@ -1,12 +1,12 @@
 ---
 title: "Warn when an issue closes with criteria that do not hold"
-state: in-progress     # open | in-progress | closed. Must match the directory of the file.
-resolution:            # completed | abandoned. Set this only when state is closed.
+state: closed          # open | in-progress | closed. Must match the directory of the file.
+resolution: completed  # completed | abandoned. Set this only when state is closed.
 priority: medium       # critical | high | medium | low
 effort: small          # small | medium | large | x-large
 tags: [feature, commands] # The components that the work touches, for example [widget-scheduler, plan]
 created: 2026-12-03
-closed:                # YYYY-MM-DD. Set this only when state is closed.
+closed: 2026-12-03     # YYYY-MM-DD. Set this only when state is closed.
 owner: corp-3c/close-waits-for-checks # The person or agent working on the issue. Cleared when the issue returns to open.
 approver:              # The person or agent who accepts the issue when it closes.
 bookmark: samw/ai/close-waits-for-checks # samw/ai/<workspace-name> of the agent that does the work. Set this when work starts.
@@ -34,23 +34,23 @@ A run of the checks can take minutes, so close must not run them. A warning that
 
 ## Acceptance criteria
 
-- [ ] A close warns about a criterion whose check failed, with the date of the failure.
+- [x] A close warns about a criterion whose check failed, with the date of the failure. [last-run:: 2026-12-03] ✅ 2026-12-03
   check: `go test -count=1 -run TestCloseWarnsAboutFailedCheck ./cmd/sisyphus/`
-- [ ] A close warns about a criterion with a check that is not ticked.
+- [x] A close warns about a criterion with a check that is not ticked. [last-run:: 2026-12-03] ✅ 2026-12-03
   check: `go test -count=1 -run TestCloseWarnsAboutCheckNotTicked ./cmd/sisyphus/`
-- [ ] A close warns about a criterion without a check that is not ticked.
+- [x] A close warns about a criterion without a check that is not ticked. [last-run:: 2026-12-03] ✅ 2026-12-03
   check: `go test -count=1 -run TestCloseWarnsAboutManualCriterion ./cmd/sisyphus/`
-- [ ] A close gives no criteria warning when each criterion is ticked or cancelled, or when the section holds only the template text.
+- [x] A close gives no criteria warning when each criterion is ticked or cancelled, or when the section holds only the template text. [last-run:: 2026-12-03] ✅ 2026-12-03
   check: `go test -count=1 -run TestCloseWithoutCriteriaWarning ./cmd/sisyphus/`
-- [ ] An abandon gives no criteria warning.
+- [x] An abandon gives no criteria warning. [last-run:: 2026-12-03] ✅ 2026-12-03
   check: `go test -count=1 -run TestAbandonIgnoresCriteria ./cmd/sisyphus/`
-- [ ] `update <name> closed` gives the same warnings as close.
+- [x] `update <name> closed` gives the same warnings as close. [last-run:: 2026-12-03] ✅ 2026-12-03
   check: `go test -count=1 -run TestUpdateClosedWarnsAboutCriteria ./cmd/sisyphus/`
-- [ ] The decision to warn and not to refuse is recorded.
+- [x] The decision to warn and not to refuse is recorded. [last-run:: 2026-12-03] ✅ 2026-12-03
   check: `ls design/decisions/cli/ | grep -q warn-on-close-with-unmet-criteria`
-- [ ] The docs of close and update tell about the warning.
-  check: `grep -q "acceptance criteria" docs/sisyphus-close.md`
-- [ ] The tests of the repo pass.
+- [x] The docs of close and update tell about the warning. [last-run:: 2026-12-03] ✅ 2026-12-03
+  check: `grep -q "acceptance criterion" docs/sisyphus-close.md && grep -q "acceptance criterion" docs/sisyphus-update.md`
+- [x] The tests of the repo pass. [last-run:: 2026-12-03] ✅ 2026-12-03
   check: `go test ./...`
 
 ## Out of scope
@@ -61,13 +61,11 @@ A run of the checks can take minutes, so close must not run them. A warning that
 
 ## Notes
 
-<Record progress, findings, and open questions here while the work continues.>
+2026-12-03: The close warns and continues. The decision is Proposed, because a human must decide if a warning is enough.
 
 ## Resolution
 
-<Complete this section when you close the issue.
-- Completed: tell what was done. Link to the changelog version and the decision records, for example `[[0.0.5]]`.
-- Abandoned: tell why the work stopped. Link to the issue or decision that replaces it, if one exists.>
+A close with the resolution completed warns about each acceptance criterion that is not ticked, and gives the date of a failed check. It reads only the checkboxes. See [[0035-warn-on-close-with-unmet-criteria]] and [[unreleased-close-warns-about-criteria]].
 
 ## Checks
 
