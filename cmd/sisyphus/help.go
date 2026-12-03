@@ -117,6 +117,8 @@ var commandExamples = map[string][]string{
 	},
 	"lint": {
 		`sisyphus lint`,
+		`sisyphus lint fix-login-bug design/notes.md`,
+		`sisyphus lint --changed-since main`,
 		`sisyphus lint --json | jq -r '.problems[].file' | sort -u`,
 	},
 	"run-checks": {

@@ -225,7 +225,8 @@ func registerTools(server *mcp.Server, o serverOptions) {
 	}, linksHandler)
 	addTool(server, o, &mcp.Tool{
 		Name: "sisyphus_lint",
-		Description: "Check every sisyphus issue and every wikilink in the repo, and change nothing. Returns JSON: " +
+		Description: "Check sisyphus issues and wikilinks, and change nothing. Give paths or changedSince to check " +
+			"only the issues and files of your work; without them, it checks the whole repo. Returns JSON: " +
 			"the number of issues and Markdown files checked, and a list of problems, each with a file, a line " +
 			"for a link problem, and the problem. An empty list means no problems. Checks: frontmatter shape " +
 			"and values, state matches the directory, one state directory per issue, tags without spaces, " +
@@ -628,11 +629,20 @@ func linksHandler(ctx context.Context, _ *mcp.CallToolRequest, in linksArgs) (*m
 }
 
 type lintArgs struct {
-	Dir string `json:"dir,omitempty" jsonschema:"Leave this out. Only to act on another repo than the one of the server: the absolute path of a directory in that repo."`
+	Dir          string `json:"dir,omitempty" jsonschema:"Leave this out. Only to act on another repo than the one of the server: the absolute path of a directory in that repo."`
+	Paths        string `json:"paths,omitempty" jsonschema:"Check only these, comma-separated: issue names, Markdown files, or directories, for example fix-login-bug,design/notes.md."`
+	ChangedSince string `json:"changedSince,omitempty" jsonschema:"Check only the Markdown files that changed since this jj or git revision, with the working copy, for example main."`
 }
 
 func lintHandler(ctx context.Context, _ *mcp.CallToolRequest, in lintArgs) (*mcp.CallToolResult, any, error) {
-	out, err := runSisyphusReport(ctx, in.Dir, "lint", "--json")
+	args := []string{"lint", "--json"}
+	args = appendFlag(args, "--changed-since", in.ChangedSince)
+	var paths []string
+	for _, path := range strings.Split(in.Paths, ",") {
+		paths = append(paths, strings.TrimSpace(path))
+	}
+	args = appendPositionals(args, paths...)
+	out, err := runSisyphusReport(ctx, in.Dir, args...)
 	if err != nil {
 		return nil, nil, err
 	}

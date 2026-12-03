@@ -49,7 +49,7 @@ The groups are the same as in `sisyphus --help`.
 | [[sisyphus-slug]] | Turn text into a unique, valid issue name. |
 | [[sisyphus-resolve]] | Find the file a wikilink points to. |
 | [[sisyphus-links]] | Check every wikilink in a document. |
-| [[sisyphus-lint]] | Check every issue and every wikilink in the repo. |
+| [[sisyphus-lint]] | Check the issues and wikilinks of the repo or of some files. |
 
 ### Set up
 

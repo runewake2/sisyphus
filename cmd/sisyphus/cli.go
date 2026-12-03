@@ -828,9 +828,10 @@ func linksCommand(findRoot func() (string, error)) *cobra.Command {
 
 func lintCommand(findRoot func() (string, error)) *cobra.Command {
 	var asJSON bool
+	var changedSince string
 	cmd := &cobra.Command{
-		Use:   "lint",
-		Short: "Check every issue and every wikilink in the repo.",
+		Use:   "lint [<path>...]",
+		Short: "Check the issues and wikilinks of the repo or of some files.",
 		Long: "Check every issue and every wikilink in the repo, and write nothing.\n\n" +
 			"For each issue in issues/: the file can be read; each frontmatter line is a key: value field, " +
 			"and each value that opens a quote, [, or { closes it; state matches the state directory; " +
@@ -840,15 +841,21 @@ func lintCommand(findRoot func() (string, error)) *cobra.Command {
 			"indented below one checkbox item and holds one command in backticks. For each Markdown file in " +
 			"the repo: every wikilink " +
 			"is ok, not missing, ambiguous, missing-heading, or an alias in a table row.\n\n" +
+			"With paths or --changed-since, lint reports only the problems of the selected files. A path is " +
+			"a Markdown file, a directory, or an issue name. --changed-since <rev> selects the Markdown files " +
+			"that changed since the revision, with the changes of the working copy, in jj or in git. " +
+			"lint still reads every issue, so a parent or depends-on cycle through a selected issue is reported.\n\n" +
 			"Each problem is one line, \"<file>[:<line>]: <problem>\", and the exit code is 1. With no " +
 			"problem, one summary line and exit code 0.",
-		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			root, err := findRoot()
 			if err != nil {
 				return err
 			}
-			result := lintRepo(root)
+			result, err := lintRepo(root, lintScope{paths: args, changedSince: changedSince})
+			if err != nil {
+				return err
+			}
 			out := cmd.OutOrStdout()
 			if asJSON {
 				encoder := json.NewEncoder(out)
@@ -863,15 +870,16 @@ func lintCommand(findRoot func() (string, error)) *cobra.Command {
 				}
 			}
 			if n := len(result.Problems); n > 0 {
-				return fmt.Errorf("%d %s in %d %s and %d Markdown %s.", n, plural(n, "problem", "problems"), result.Issues, plural(result.Issues, "issue", "issues"), result.Documents, plural(result.Documents, "file", "files"))
+				return fmt.Errorf("%d %s in %s.", n, plural(n, "problem", "problems"), result.summary())
 			}
 			if !asJSON {
-				fmt.Fprintf(out, "%d %s and %d Markdown %s: no problems.\n", result.Issues, plural(result.Issues, "issue", "issues"), result.Documents, plural(result.Documents, "file", "files"))
+				fmt.Fprintf(out, "%s: no problems.\n", result.summary())
 			}
 			return nil
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "Print the result as JSON: the counts and a list of problems.")
+	cmd.Flags().StringVar(&changedSince, "changed-since", "", "Lint the Markdown files that changed since this jj or git revision, with the working copy.")
 	return cmd
 }
 

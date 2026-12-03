@@ -59,7 +59,7 @@ const instructions = `sisyphus tracks the issues of this repo as Markdown files 
 4. Record progress with sisyphus_edit, section notes, and append true.
 5. For work that you find but that is out of scope, create an issue with sisyphus_new and deferredFrom.
 6. Give each acceptance criterion that a command can decide a check line (check: and the command in backticks). Run them with sisyphus_run_checks and execute true.
-7. When the work is complete, use sisyphus_close with a message that tells what was done, or sisyphus_abandon with a message that tells why the work stopped. Then run sisyphus_lint.
+7. When the work is complete, use sisyphus_close with a message that tells what was done, or sisyphus_abandon with a message that tells why the work stopped. Then run sisyphus_lint with paths set to that issue.
 
 Read the warnings at the end of each result. Lists, for example tags and dependsOn, are comma-separated strings.`
 

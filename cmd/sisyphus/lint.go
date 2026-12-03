@@ -26,11 +26,24 @@ func (p lintProblem) String() string {
 	return fmt.Sprintf("%s: %s", p.File, p.Problem)
 }
 
-// lintResult is what sisyphus lint checked and what it found.
+// lintResult is what sisyphus lint checked and what it found. For a lint of selected files, Issues
+// and Documents count the selected files, and RepoIssues and RepoDocuments count the whole repo.
 type lintResult struct {
-	Issues    int           `json:"issues"`
-	Documents int           `json:"documents"`
-	Problems  []lintProblem `json:"problems"`
+	Issues        int           `json:"issues"`
+	Documents     int           `json:"documents"`
+	Selected      bool          `json:"selected,omitempty"`
+	RepoIssues    int           `json:"repo-issues,omitempty"`
+	RepoDocuments int           `json:"repo-documents,omitempty"`
+	Problems      []lintProblem `json:"problems"`
+}
+
+// summary is the count part of the last line of lint, for example "62 issues and 148 Markdown files".
+func (r lintResult) summary() string {
+	text := fmt.Sprintf("%d %s and %d Markdown %s", r.Issues, plural(r.Issues, "issue", "issues"), r.Documents, plural(r.Documents, "file", "files"))
+	if r.Selected {
+		text += fmt.Sprintf(" selected of %d %s and %d Markdown %s in the repo", r.RepoIssues, plural(r.RepoIssues, "issue", "issues"), r.RepoDocuments, plural(r.RepoDocuments, "file", "files"))
+	}
+	return text
 }
 
 // lintRepo checks every issue and every Markdown file of the repo, and never writes. For each
@@ -39,12 +52,28 @@ type lintResult struct {
 // cycle above it, each depends-on issue exists with no cycle, and each check: line of its criteria
 // is valid (parseCriteria). For each Markdown file: every
 // wikilink resolves to one file, and to an existing heading when it names one.
-func lintRepo(root string) lintResult {
+//
+// A scope that is not the whole repo reports only the problems of the files that it selects. The
+// parent and depends-on graph is still read from every issue, so a cycle through a selected issue
+// is reported on the first selected issue of the cycle.
+func lintRepo(root string, scope lintScope) (lintResult, error) {
 	x := newIndex(root)
+	checker := newLinkChecker(root)
+	var selected map[string]bool
+	if !scope.whole() {
+		var err error
+		if selected, err = selectFiles(root, scope, checker.candidates, x); err != nil {
+			return lintResult{}, err
+		}
+	}
+	in := func(file string) bool { return selected == nil || selected[file] }
 	var problems []lintProblem
 	add := func(file string, line int, format string, args ...any) {
-		problems = append(problems, lintProblem{File: file, Line: line, Problem: fmt.Sprintf(format, args...)})
+		if in(file) {
+			problems = append(problems, lintProblem{File: file, Line: line, Problem: fmt.Sprintf(format, args...)})
+		}
 	}
+	selectedIssues := 0
 
 	files := map[string]string{}
 	parents := map[string]string{}
@@ -54,6 +83,9 @@ func lintRepo(root string) lintResult {
 	x.Preload(x.All(), true)
 	for _, issue := range x.All() {
 		file := relative(root, issue.Path)
+		if in(file) {
+			selectedIssues++
+		}
 		doc, err := x.Document(issue)
 		if err != nil {
 			add(file, 0, "the file cannot be read: %s", err)
@@ -66,7 +98,7 @@ func lintRepo(root string) lintResult {
 		for _, p := range criteriaProblems {
 			add(file, fileLine(doc, p.Line), "%s", p.Message)
 		}
-		if copies := x.Exact(issue.Name); len(copies) > 1 && copies[0].Path == issue.Path {
+		if copies := x.Exact(issue.Name); len(copies) > 1 && firstSelected(copies, root, in) == issue.Path {
 			var paths []string
 			for _, c := range copies {
 				paths = append(paths, relative(root, c.Path))
@@ -85,21 +117,34 @@ func lintRepo(root string) lintResult {
 	}
 	// One pass each over the whole graph finds every cycle, and reports it once, on the file of its
 	// first issue. A search from every issue would be quadratic on a long chain.
+	// cycleFile is the file that reports a cycle: the file of its first issue, or of its first selected
+	// issue for a lint of selected files.
+	cycleFile := func(cycle []string) string {
+		for _, name := range cycle {
+			if in(files[name]) {
+				return files[name]
+			}
+		}
+		return files[cycle[0]]
+	}
 	for _, cycle := range parentCycles(parents) {
-		add(files[cycle[0]], 0, "its parent chain is a cycle: %s", strings.Join(append(cycle, cycle[0]), " → "))
+		add(cycleFile(cycle), 0, "its parent chain is a cycle: %s", strings.Join(append(cycle, cycle[0]), " → "))
 	}
 	for _, cycle := range dependencyCycles(dependencies) {
-		add(files[cycle[0]], 0, "its dependencies form a cycle: %s", strings.Join(append(cycle, cycle[0]), " → "))
+		add(cycleFile(cycle), 0, "its dependencies form a cycle: %s", strings.Join(append(cycle, cycle[0]), " → "))
 	}
 
-	checker := newLinkChecker(root)
-	documents := 0
+	documents, selectedDocuments := 0, 0
 	for _, c := range checker.candidates.All() {
 		// A nested tracker checks only its own documents; their links resolve in the whole repo.
 		if !hasSuffixFold(c.Relative, ".md") || outside(c.Relative) {
 			continue
 		}
 		documents++
+		if !in(c.Relative) {
+			continue
+		}
+		selectedDocuments++
 		var rows []linkRow
 		if doc, ok := x.Cached(c.File); ok {
 			rows = checker.rowsOf(c.File, doc.Lines(), false)
@@ -135,7 +180,28 @@ func lintRepo(root string) lintResult {
 	if problems == nil {
 		problems = []lintProblem{}
 	}
-	return lintResult{Issues: len(x.All()), Documents: documents, Problems: problems}
+	if selected == nil {
+		return lintResult{Issues: len(x.All()), Documents: documents, Problems: problems}, nil
+	}
+	return lintResult{
+		Issues:        selectedIssues,
+		Documents:     selectedDocuments,
+		Selected:      true,
+		RepoIssues:    len(x.All()),
+		RepoDocuments: documents,
+		Problems:      problems,
+	}, nil
+}
+
+// firstSelected returns the path of the first copy that in selects, or of the first copy when in
+// selects none.
+func firstSelected(copies []issues.File, root string, in func(string) bool) string {
+	for _, c := range copies {
+		if in(relative(root, c.Path)) {
+			return c.Path
+		}
+	}
+	return copies[0].Path
 }
 
 // lintParent reports a parent that does not name one existing issue, and returns the full name of the

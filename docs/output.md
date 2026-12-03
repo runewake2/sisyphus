@@ -116,6 +116,7 @@ JSON array, and a map is a JSON object.
 | Field | Value |
 |---|---|
 | `issues`, `documents` | The number of issue files and Markdown files checked. |
+| `selected`, `repo-issues`, `repo-documents` | Only for a lint of selected files: `true`, and the number of issue files and Markdown files in the repo. |
 | `problems` | An array, each with `file`, `problem`, and for a link problem `line`. Empty when there are none. |
 
 ### A claim

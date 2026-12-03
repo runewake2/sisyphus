@@ -894,3 +894,28 @@ func TestRunChecksSelectsOverMCP(t *testing.T) {
 		}
 	}
 }
+
+func TestLintToolChecksOnlyThePaths(t *testing.T) {
+	session := connectedSession(t)
+	dir := t.TempDir()
+	callTool(t, session, "sisyphus_init", map[string]any{"dir": dir})
+	callTool(t, session, "sisyphus_new", map[string]any{"dir": dir, "name": "fix-login-bug"})
+	callTool(t, session, "sisyphus_new", map[string]any{"dir": dir, "name": "migrate-database"})
+	path := filepath.Join(dir, "issues", "open", "migrate-database.md")
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(string(content), "priority: medium", "priority: urgent", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	clean := callTool(t, session, "sisyphus_lint", map[string]any{"dir": dir, "paths": "fix-login-bug"})
+	if !strings.Contains(clean, `"problems": []`) || !strings.Contains(clean, `"selected": true`) {
+		t.Errorf("want no problems in the selected issue: %s", clean)
+	}
+	found := callTool(t, session, "sisyphus_lint", map[string]any{"dir": dir, "paths": "fix-login-bug, migrate-database"})
+	if !strings.Contains(found, "its priority 'urgent'") {
+		t.Errorf("want the priority problem: %s", found)
+	}
+}

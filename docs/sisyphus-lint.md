@@ -1,17 +1,19 @@
 # sisyphus lint
 
-Check every issue and every wikilink in the repo at once, and write nothing.
+Check every issue and every wikilink in the repo at once, or only in some files, and write nothing.
 
 ## Usage
 
 ```bash
-sisyphus lint [--json]
+sisyphus lint [<path>...] [--changed-since <rev>] [--json]
 ```
 
 ## Flags
 
 | Flag | Meaning |
 |---|---|
+| `<path>` | Report only the problems of these files. A path is a Markdown file or a directory, relative to the working directory or to the repo root, or an issue name. |
+| `--changed-since` | Report only the problems of the Markdown files that changed since the jj or git revision that it names, with the changes of the working copy. |
 | `--json` | Print the result as JSON: the counts and the list of problems. |
 
 ## Behavior
@@ -44,6 +46,20 @@ For each Markdown file in the repo: every wikilink is `ok`, the same check as [[
 A frontmatter link that does not resolve, for example a `parent` that does not exist, is reported
 by both checks.
 
+### Selected files
+
+With paths or `--changed-since`, `lint` reports only the problems of the selected files. Use it to
+check your own work in a repo that has other problems. The two forms can be used together; `lint`
+checks the files that either one selects.
+
+- A directory selects each Markdown file below it. An ignored file is never selected.
+- An argument that is not a file or a directory is an issue name, as in [[sisyphus-show]].
+- `--changed-since` runs `jj diff --name-only --from <rev> --to @` in a jj workspace. Else it runs
+  `git diff --name-only <rev>` and `git ls-files --others --exclude-standard`, so a new file that git
+  does not track is selected too. A deleted file and a file that is not Markdown are not selected.
+- `lint` still reads every issue for the parent and depends-on graph. A cycle through a selected
+  issue is reported on the first selected issue of the cycle.
+
 `lint` never writes to a file. It does not repair problems: use [[sisyphus-update]] (which corrects
 a `state` field that does not match its directory) or edit the file by hand.
 
@@ -63,14 +79,21 @@ and then, on stderr, `Error: 4 problems in 62 issues and 148 Markdown files.` Th
 With no problem, one line on stdout, for example `62 issues and 148 Markdown files: no problems.`,
 and exit code 0.
 
+For selected files, the counts are of the selected files, and the line also gives the counts of the
+repo, for example `1 issue and 2 Markdown files selected of 62 issues and 148 Markdown files in the
+repo: no problems.` The exit code is 1 only for a problem in a selected file.
+
 With `--json`, one object: `issues` and `documents` (the counts), and `problems`, a list of objects
-with `file`, `line` (only for a link or a `check:` line), and `problem`. The exit code is the same as without
+with `file`, `line` (only for a link or a `check:` line), and `problem`. For selected files, it also
+has `selected: true`, and `repo-issues` and `repo-documents`, the counts of the repo. The exit code is the same as without
 `--json`.
 
 ## Examples
 
 ```bash
 sisyphus lint
+sisyphus lint fix-login-bug design/notes.md
+sisyphus lint --changed-since main
 sisyphus lint --json | jq -r '.problems[].file' | sort -u
 ```
 

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -179,4 +180,148 @@ func TestLintGivesTheRightLineForALinkInAnIssue(t *testing.T) {
 
 	contains(t, res.output, fmt.Sprintf("issues/open/first-issue-test.md:%d: the link [[nowhere-at-all]] is missing", line))
 	contains(t, res.output, fmt.Sprintf("issues/open/crlf-issue-test.md:%d: the link [[nowhere-at-all]] is missing", line))
+}
+
+// brokenLintRepo has a problem in two issues and in one other document.
+func brokenLintRepo(t *testing.T) *testRepo {
+	t.Helper()
+	r := newTestRepo(t)
+	r.mustRun("new", "good-issue-test")
+	r.mustRun("new", "bad-issue-test")
+	r.mustRun("new", "other-bad-test")
+	r.replaceIn("issues/open/bad-issue-test.md", "priority: medium", "priority: urgent")
+	r.replaceIn("issues/open/other-bad-test.md", "priority: medium", "priority: urgent")
+	r.write("design/notes.md", "See [[nowhere-at-all]].\n")
+	return r
+}
+
+func TestLintPathsReportOnlyTheSelectedFiles(t *testing.T) {
+	r := brokenLintRepo(t)
+
+	res := r.run("lint", "bad-issue-test", r.pathOf("design/notes.md"))
+
+	equal(t, 1, res.exit)
+	contains(t, res.output, "issues/open/bad-issue-test.md: its priority 'urgent'")
+	contains(t, res.output, "design/notes.md:1: the link [[nowhere-at-all]] is missing")
+	isTrue(t, !strings.Contains(res.output, "other-bad-test"), "a file that is not selected has no problems in the output")
+	contains(t, res.error, "2 problems in 1 issue and 2 Markdown files selected of 3 issues and ")
+}
+
+func TestLintPathsPassWhenOnlyOtherFilesHaveProblems(t *testing.T) {
+	r := brokenLintRepo(t)
+
+	res := r.run("lint", "good-issue-test")
+
+	equal(t, 0, res.exit)
+	equal(t, "", res.error)
+	contains(t, res.output, "1 issue and 1 Markdown file selected of 3 issues and ")
+	contains(t, res.output, "Markdown files in the repo: no problems.")
+}
+
+func TestLintPathsSelectADirectoryRelativeToTheRoot(t *testing.T) {
+	r := brokenLintRepo(t)
+
+	res := r.run("lint", "design")
+
+	equal(t, 1, res.exit)
+	contains(t, res.output, "design/notes.md:1: the link [[nowhere-at-all]] is missing")
+	isTrue(t, !strings.Contains(res.output, "bad-issue-test"), "the issues are not in design/")
+}
+
+func TestLintPathsRefuseAPathThatMatchesNothing(t *testing.T) {
+	r := brokenLintRepo(t)
+
+	res := r.run("lint", "no-such-thing-test")
+
+	equal(t, 1, res.exit)
+	contains(t, res.error, "No file, directory, or issue matches 'no-such-thing-test'.")
+}
+
+func TestLintPathsReportACycleThroughASelectedIssue(t *testing.T) {
+	r := newTestRepo(t)
+	r.mustRun("new", "alpha-issue-test")
+	r.mustRun("new", "beta-issue-test", "--depends-on", "alpha-issue-test")
+	r.replaceIn("issues/open/alpha-issue-test.md", "depends-on: []", `depends-on: ["[[beta-issue-test]]"]`)
+
+	res := r.run("lint", "beta-issue-test")
+
+	equal(t, 1, res.exit)
+	contains(t, res.output, "issues/open/beta-issue-test.md: its dependencies form a cycle: alpha-issue-test → beta-issue-test → alpha-issue-test")
+	isTrue(t, !strings.Contains(res.output, "alpha-issue-test.md:"), "the cycle is reported on the selected file only")
+}
+
+func TestLintJSONOfSelectedFilesHasTheRepoCounts(t *testing.T) {
+	r := brokenLintRepo(t)
+
+	res := r.run("lint", "--json", "bad-issue-test")
+
+	var got lintResult
+	if err := json.Unmarshal([]byte(res.output), &got); err != nil {
+		t.Fatal(err)
+	}
+	equal(t, true, got.Selected)
+	equal(t, 1, got.Issues)
+	equal(t, 3, got.RepoIssues)
+	equal(t, 1, len(got.Problems))
+}
+
+func TestLintChangedSinceInGit(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	r := brokenLintRepo(t)
+	r.git("init", "-q")
+	r.git("add", ".")
+	r.git("-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "base")
+	r.git("tag", "base")
+	r.replaceIn("issues/open/good-issue-test.md", "priority: medium", "priority: urgent")
+	r.write("design/new-notes.md", "See [[also-nowhere]].\n")
+
+	res := r.run("lint", "--changed-since", "base")
+
+	equal(t, 1, res.exit)
+	contains(t, res.output, "issues/open/good-issue-test.md: its priority 'urgent'")
+	contains(t, res.output, "design/new-notes.md:1: the link [[also-nowhere]] is missing")
+	isTrue(t, !strings.Contains(res.output, "bad-issue-test"), "a file that did not change is not reported")
+	contains(t, res.error, "2 problems in 1 issue and 2 Markdown files selected of ")
+}
+
+func TestLintChangedSinceInJJ(t *testing.T) {
+	if _, err := exec.LookPath("jj"); err != nil {
+		t.Skip("jj is not installed")
+	}
+	config := filepath.Join(t.TempDir(), "jj.toml")
+	if err := os.WriteFile(config, []byte("user.name = \"Test\"\nuser.email = \"test@example.com\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("JJ_CONFIG", config)
+	r := brokenLintRepo(t)
+	jj := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("jj", args...)
+		cmd.Dir = r.root
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("jj %v failed: %s\n%s", args, err, output)
+		}
+	}
+	jj("git", "init")
+	jj("commit", "-m", "base")
+	jj("bookmark", "create", "base", "-r", "@-")
+	r.replaceIn("issues/open/good-issue-test.md", "priority: medium", "priority: urgent")
+
+	res := r.run("lint", "--changed-since", "base")
+
+	equal(t, 1, res.exit)
+	contains(t, res.output, "issues/open/good-issue-test.md: its priority 'urgent'")
+	isTrue(t, !strings.Contains(res.output, "bad-issue-test"), "a file that did not change is not reported")
+	isTrue(t, !strings.Contains(res.output, "design/notes.md"), "a file that did not change is not reported")
+}
+
+func TestLintChangedSinceNeedsARepo(t *testing.T) {
+	r := brokenLintRepo(t)
+
+	res := r.run("lint", "--changed-since", "main")
+
+	equal(t, 1, res.exit)
+	contains(t, res.error, "--changed-since needs a jj or git repo")
 }

@@ -79,7 +79,7 @@ warnings.
    sisyphus abandon <name> -m "<why the work stopped>"
    ```
 
-8. Check the repo: `sisyphus lint`.
+8. Check your work: `sisyphus lint <issue-name>`, or `sisyphus lint --changed-since main`.
 ````
 
 The short version, for a file that has little space:
