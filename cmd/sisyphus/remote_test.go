@@ -16,7 +16,7 @@ func TestRemoteNewIssuesHaveNoRemoteByDefault(t *testing.T) {
 func TestNewSetsTheRemoteAsAQuotedURL(t *testing.T) {
 	r := newTestRepo(t)
 
-	res := r.run("new", "remote-issue-test", "--remote", "https://github.com/acme/widgets/issues/42")
+	res := r.run(complete("new", "remote-issue-test", "--remote", "https://github.com/acme/widgets/issues/42")...)
 
 	equal(t, 0, res.exit)
 	equal(t, "", res.error)

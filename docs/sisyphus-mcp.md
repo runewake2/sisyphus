@@ -94,7 +94,7 @@ sisyphus tracks the issues of this repo as Markdown files in issues/. Work on on
 2. Read the issue with sisyphus_show.
 3. Claim it with sisyphus_start and your owner name. If the start fails because another owner or workspace has the issue, select another issue. Do not use take unless a human tells you to.
 4. Record progress with sisyphus_edit, section notes, and append true.
-5. For work that you find but that is out of scope, create an issue with sisyphus_new and deferredFrom.
+5. For work that you find but that is out of scope, create an issue with sisyphus_new and deferredFrom. Give summary, context, criteria, and outOfScope in the same call.
 6. Give each acceptance criterion that a command can decide a check line (check: and the command in backticks). Run them with sisyphus_run_checks and execute true.
 7. When the work is complete, use sisyphus_close with a message that tells what was done, or sisyphus_abandon with a message that tells why the work stopped. Then run sisyphus_lint with paths set to that issue.
 
@@ -192,7 +192,9 @@ sisyphus_init {}
   issues/open/.gitkeep
   Next: create an issue with: sisyphus new <name> --title "<title>"
 
-sisyphus_new {"title": "Fix the login bug", "tags": "bug", "priority": "high"}
+sisyphus_new {"title": "Fix the login bug", "tags": "bug", "priority": "high",
+  "summary": "The login must work after a timeout.", "context": "A timeout logs the user out.",
+  "criteria": ["A login after a timeout works.", "The docs tell about the timeout."]}
 → issues/open/fix-login-bug.md
 
 sisyphus_new {"title": "Split the login form", "dependsOn": "fix-login-bug"}

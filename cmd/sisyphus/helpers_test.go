@@ -154,3 +154,14 @@ func isTrue(t *testing.T, condition bool, message string) {
 		t.Error(message)
 	}
 }
+
+// complete adds to the arguments of new the flags that make a complete issue, so that a test of an
+// other warning sees no warning about tags or template text. A flag in args is not added again.
+func complete(args ...string) []string {
+	for _, flag := range [][2]string{{"--tags", "bug"}, {"--summary", "Fix it."}, {"--context", "Background."}, {"--criteria", "It works."}} {
+		if !slices.Contains(args, flag[0]) {
+			args = append(args, flag[0], flag[1])
+		}
+	}
+	return args
+}

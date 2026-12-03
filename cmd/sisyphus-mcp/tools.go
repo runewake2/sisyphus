@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -136,8 +137,10 @@ func appendMetadataFlags(args []string, metadata map[string]string) []string {
 
 func registerTools(server *mcp.Server, o serverOptions) {
 	addTool(server, o, &mcp.Tool{
-		Name:        "sisyphus_new",
-		Description: "Create a sisyphus issue from issues/TEMPLATE.md.",
+		Name: "sisyphus_new",
+		Description: "Create a sisyphus issue from issues/TEMPLATE.md. Give summary, context, criteria, and outOfScope, " +
+			"so that one call makes a complete issue; the result warns about each section that keeps the template text. " +
+			"For work that is already done, give state closed and message. Use start to claim the new issue at once.",
 	}, newHandler)
 	addTool(server, o, &mcp.Tool{
 		Name:        "sisyphus_update",
@@ -265,7 +268,14 @@ type newArgs struct {
 	Workspace    string            `json:"workspace,omitempty" jsonschema:"The jj workspace or git worktree where local work on the issue happens."`
 	Remote       string            `json:"remote,omitempty" jsonschema:"A URL: the GitHub issue or Jira ticket that tracks this issue outside the repo."`
 	DependsOn    string            `json:"dependsOn,omitempty" jsonschema:"Issues that must close before this one can start, comma-separated, for example fix-login-bug,migrate-database. Each must already exist."`
-	Context      string            `json:"context,omitempty" jsonschema:"Replaces the Context section's placeholder text with this text."`
+	Start        bool              `json:"start,omitempty" jsonschema:"Start the issue at once, as sisyphus_start does: the state is in-progress, and the issue is claimed for owner."`
+	Summary      string            `json:"summary,omitempty" jsonschema:"The text of the Summary section: what must change and why."`
+	Context      string            `json:"context,omitempty" jsonschema:"The text of the Context section: the background that an agent needs to start the work."`
+	Criteria     []string          `json:"criteria,omitempty" jsonschema:"The acceptance criteria, one condition for each entry. Each entry becomes an unchecked item. More lines of an entry go below its item, for example a check: line."`
+	OutOfScope   string            `json:"outOfScope,omitempty" jsonschema:"The text of the Out of scope section: related work that this issue does not include."`
+	Notes        string            `json:"notes,omitempty" jsonschema:"The text of the Notes section."`
+	Message      string            `json:"message,omitempty" jsonschema:"With state closed: the text of the Resolution section, what was done or why the work stopped."`
+	Body         string            `json:"body,omitempty" jsonschema:"The whole body as Markdown, in place of the template body. It must have at least one ## section of the template. Cannot be used with summary, context, criteria, outOfScope, or notes."`
 	Metadata     map[string]string `json:"metadata,omitempty" jsonschema:"Arbitrary key-value notes, for example a session id so work can be resumed with context later."`
 	JSON         bool              `json:"json,omitempty" jsonschema:"Return the changed issue as JSON (as sisyphus_show returns it) with its path and the warnings, instead of the path."`
 }
@@ -287,7 +297,30 @@ func newHandler(ctx context.Context, _ *mcp.CallToolRequest, in newArgs) (*mcp.C
 	args = appendFlag(args, "--workspace", in.Workspace)
 	args = appendFlag(args, "--remote", in.Remote)
 	args = appendFlag(args, "--depends-on", in.DependsOn)
+	args = appendBoolFlag(args, "--start", in.Start)
+	args = appendFlag(args, "--summary", in.Summary)
 	args = appendFlag(args, "--context", in.Context)
+	for _, criterion := range in.Criteria {
+		args = append(args, "--criteria="+criterion)
+	}
+	args = appendFlag(args, "--out-of-scope", in.OutOfScope)
+	args = appendFlag(args, "--notes", in.Notes)
+	args = appendFlag(args, "--message", in.Message)
+	if in.Body != "" {
+		file, err := os.CreateTemp("", "sisyphus-body-*.md")
+		if err != nil {
+			return nil, nil, err
+		}
+		defer os.Remove(file.Name())
+		_, err = file.WriteString(in.Body)
+		if closeErr := file.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		args = appendFlag(args, "--body", file.Name())
+	}
 	args = appendMetadataFlags(args, in.Metadata)
 	args = appendPositionals(args, in.Name)
 	return sisyphusResult(ctx, in.Dir, args...)

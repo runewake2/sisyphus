@@ -1,12 +1,12 @@
 ---
 title: "Make a complete issue with one new command"
-state: in-progress     # open | in-progress | closed. Must match the directory of the file.
-resolution:            # completed | abandoned. Set this only when state is closed.
+state: closed          # open | in-progress | closed. Must match the directory of the file.
+resolution: completed  # completed | abandoned. Set this only when state is closed.
 priority: high         # critical | high | medium | low
 effort: medium         # small | medium | large | x-large
 tags: [feature, new]   # The components that the work touches, for example [widget-scheduler, plan]
 created: 2026-11-30
-closed:                # YYYY-MM-DD. Set this only when state is closed.
+closed: 2026-12-03     # YYYY-MM-DD. Set this only when state is closed.
 owner: corp-3c/new-fills-every-section # The person or agent working on the issue. Cleared when the issue returns to open.
 approver:              # The person or agent who accepts the issue when it closes.
 bookmark: samw/ai/new-fills-every-section # samw/ai/<workspace-name> of the agent that does the work. Set this when work starts.
@@ -43,21 +43,21 @@ Feedback from an agent in another project (disc-ripper), 2026-11-30.
 
 ## Acceptance criteria
 
-- [ ] `new --summary <text>` replaces the placeholder of the Summary section.
-- [ ] `new --criteria <text>` adds one `- [ ] <text>` item to the Acceptance criteria for each use,
+- [x] `new --summary <text>` replaces the placeholder of the Summary section.
+- [x] `new --criteria <text>` adds one `- [x] <text>` item to the Acceptance criteria for each use,
       in order, in place of the placeholder. With `--state closed` and the resolution `completed`,
       the items are checked: `- [x]`.
-- [ ] `new --state closed -m <text>` fills the Resolution section, as `close -m` does. `-m` without
+- [x] `new --state closed -m <text>` fills the Resolution section, as `close -m` does. `-m` without
       `--state closed` is an error.
-- [ ] `new` warns on stderr when it makes an issue without `--tags`, and tells the built-in tags.
-- [ ] The MCP tool of `new` has the same arguments.
-- [ ] The help of `new` has an example of a retroactive issue: `--state closed`, `--summary`,
+- [x] `new` warns on stderr when it makes an issue without `--tags`, and tells the built-in tags.
+- [x] The MCP tool of `new` has the same arguments.
+- [x] The help of `new` has an example of a retroactive issue: `--state closed`, `--summary`,
       `--criteria`, `-m`, and `--owner`.
-- [ ] Tests cover each flag, and the error of `-m` without `--state closed`.
-- [ ] `new --start` starts the issue at once, with the same flags and rules as `sisyphus start` (`--owner`, `--bookmark`, `--workspace`, and the claim).
-- [ ] `new` has a flag for each section of the template: also `--out-of-scope` and `--notes`.
-- [ ] The help of `new` names `edit <name> <section> <text>` (with `--append`) for later changes, and the help of `edit` names the flags of `new`.
-- [ ] `new --body -` reads the whole body from standard input, or `--body <file>` from a file, in place of the body of the template. It fails if the body has none of the sections of the template.
+- [x] Tests cover each flag, and the error of `-m` without `--state closed`.
+- [x] `new --start` starts the issue at once, with the same flags and rules as `sisyphus start` (`--owner`, `--bookmark`, `--workspace`, and the claim).
+- [x] `new` has a flag for each section of the template: also `--out-of-scope` and `--notes`.
+- [x] The help of `new` names `edit <name> <section> <text>` (with `--append`) for later changes, and the help of `edit` names the flags of `new`.
+- [x] `new --body -` reads the whole body from standard input, or `--body <file>` from a file, in place of the body of the template. It fails if the body has none of the sections of the template.
 
 ## Out of scope
 
@@ -75,3 +75,6 @@ Feedback from an agent in another project (disc-ripper), 2026-11-30.
 2026-12-03: started by corp-3c/new-fills-every-section. This issue also covers new-fills-every-section, a request from a tracker on another machine: new must warn when it leaves the Summary, the Context, or the Acceptance criteria with template text.
 
 ## Resolution
+
+Done in [[unreleased-new-complete-issue]], with the decision [[0035-new-fills-the-sections-of-the-template]]. `new` fills every section from flags, reads a whole body with `--body`, starts the issue with `--start`, and warns about missing tags and template text. The `sisyphus_new` MCP tool has the same arguments.
+

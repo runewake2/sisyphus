@@ -25,7 +25,8 @@ var commandExamples = map[string][]string{
 	"new": {
 		`sisyphus new --title "Fix the login bug" --tags bug --priority high`,
 		`sisyphus new web/auth/fix-session-expiry --tags bug   # issues/open/web/auth/fix-session-expiry.md`,
-		`sisyphus new split-login-form --parent add-dark-mode --depends-on fix-login-bug`,
+		`sisyphus new retry-backoff --start --owner alice --summary "Retry with a backoff." --criteria "A failed call retries."`,
+		`sisyphus new --title "Fix the crash on an empty cache" --tags bug --state closed --owner alice --summary "Do not crash on an empty cache." --criteria "An empty cache gives an empty list." -m "Return early."   # work that is already done`,
 	},
 	"start": {
 		`sisyphus start fix-login-bug`,

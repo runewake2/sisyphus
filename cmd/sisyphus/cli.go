@@ -100,7 +100,9 @@ func newRootCommand(defaultFindRoot func() (string, error)) *cobra.Command {
 func newCommand(findRoot func() (string, error)) *cobra.Command {
 	var title, state, resolution, priority, effort, tags, bookmark, deferredFrom, parent string
 	var owner, approver, workspace, remote, context string
-	var dependsOn []string
+	var summary, outOfScope, notes, message, body string
+	var start bool
+	var dependsOn, criteria []string
 	var metadata map[string]string
 	cmd := &cobra.Command{
 		Use:   "new [<name>]",
@@ -109,7 +111,10 @@ func newCommand(findRoot func() (string, error)) *cobra.Command {
 			"<name> is 2-6 lowercase words in kebab-case, for example fix-login-bug, optionally below " +
 			"kebab-case directories, for example web/auth/fix-login-bug. The directories only group files and " +
 			"stay with the issue when its state changes; they do not make it a sub-issue: use --parent for that. " +
-			"Without <name>, the name is made from --title, the way sisyphus slug makes it.",
+			"Without <name>, the name is made from --title, the way sisyphus slug makes it.\n\n" +
+			"--summary, --context, --criteria, --out-of-scope, and --notes fill the sections of the issue, so that one " +
+			"command makes a complete issue. --body gives the whole body instead. To change a section later, use " +
+			"sisyphus edit <name> <section> <text>, with --append to add to it.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := ""
@@ -124,6 +129,16 @@ func newCommand(findRoot func() (string, error)) *cobra.Command {
 				oneOf("effort", effort, issues.Efforts),
 				resolutionFlag(cmd, resolution),
 			); err != nil {
+				return err
+			}
+			if start {
+				if cmd.Flags().Changed("state") && state != "in-progress" {
+					return fmt.Errorf("--start makes an issue in progress, so it cannot be used with --state %s.", state)
+				}
+				state = "in-progress"
+			}
+			bodyText, err := readBody(cmd, body)
+			if err != nil {
 				return err
 			}
 			return printPath(cmd, findRoot, func(root string, warnings io.Writer) (string, error) {
@@ -144,6 +159,12 @@ func newCommand(findRoot func() (string, error)) *cobra.Command {
 					remote:       optional(cmd, "remote", remote),
 					dependsOn:    dependsOn,
 					context:      optional(cmd, "context", context),
+					summary:      optional(cmd, "summary", summary),
+					outOfScope:   optional(cmd, "out-of-scope", outOfScope),
+					notes:        optional(cmd, "notes", notes),
+					message:      optional(cmd, "message", message),
+					body:         bodyText,
+					criteria:     criteria,
 					metadata:     metadata,
 				}, warnings)
 			})
@@ -164,9 +185,36 @@ func newCommand(findRoot func() (string, error)) *cobra.Command {
 	flags.StringVar(&workspace, "workspace", "", "The jj workspace or git worktree where local work on the issue happens. Appended to the issue's workspace history.")
 	flags.StringVar(&remote, "remote", "", "A URL: the GitHub issue or Jira ticket that tracks this issue outside the repo.")
 	flags.StringSliceVar(&dependsOn, "depends-on", nil, "Issues that must close before this one can start, comma-separated or repeated. Each issue must exist.")
-	flags.StringVar(&context, "context", "", "Replaces the Context section's placeholder with this text.")
+	flags.StringVar(&summary, "summary", "", "The text of the Summary section.")
+	flags.StringVar(&context, "context", "", "The text of the Context section.")
+	flags.StringArrayVar(&criteria, "criteria", nil, "One acceptance criterion: an unchecked item of the Acceptance criteria section. Repeat the flag for each criterion. More lines go below the item, for example a check: line. With --state closed and the resolution completed, the item is checked.")
+	flags.StringVar(&outOfScope, "out-of-scope", "", "The text of the Out of scope section.")
+	flags.StringVar(&notes, "notes", "", "The text of the Notes section.")
+	flags.StringVarP(&message, "message", "m", "", "With --state closed: the text of the Resolution section, what was done or why the work stopped.")
+	flags.StringVar(&body, "body", "", `The whole body of the issue in place of the body of the template: a file, or "-" for standard input. It must have at least one section of the template. Without a "# " heading, sisyphus adds one with the title.`)
+	flags.BoolVar(&start, "start", false, "Start the issue at once: the state is in-progress, with the claim and the rules of sisyphus start.")
 	flags.StringToStringVar(&metadata, "metadata", nil, `Arbitrary key=value notes, for example "session-id=abc123". Repeatable, or comma-separated.`)
 	return cmd
+}
+
+// readBody reads the --body of new: the file that value names, or standard input for "-". A nil
+// result means that --body was not given.
+func readBody(cmd *cobra.Command, value string) (*string, error) {
+	if !cmd.Flags().Changed("body") {
+		return nil, nil
+	}
+	var content []byte
+	var err error
+	if value == "-" {
+		content, err = io.ReadAll(cmd.InOrStdin())
+	} else {
+		content, err = os.ReadFile(value)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("--body: %w", err)
+	}
+	text := string(content)
+	return &text, nil
 }
 
 func updateCommand(findRoot func() (string, error)) *cobra.Command {
@@ -325,7 +373,9 @@ func editCommand(findRoot func() (string, error)) *cobra.Command {
 			"the heading of the section, matched case-insensitively, for example \"resolution\". " +
 			"<text> is the new text; \"-\" reads it from standard input. The heading line and every other " +
 			"section stay as they are. An append to a section that holds only the template placeholder " +
-			"replaces the placeholder.",
+			"replaces the placeholder.\n\n" +
+			"To fill the sections when you create an issue, give them to sisyphus new: --summary, --context, " +
+			"--criteria, --out-of-scope, --notes, and -m.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			if len(args) != 1 && len(args) != 3 {
 				return fmt.Errorf("Give <name> to open the issue in your editor, or <name> <section> <text> to replace a section. Got %d arguments.", len(args))

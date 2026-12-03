@@ -17,7 +17,7 @@ func TestNewSetsDependsOnAsAQuotedWikilink(t *testing.T) {
 	r := newTestRepo(t)
 	r.mustRun("new", "blocking-issue-test")
 
-	res := r.run("new", "depends-on-test", "--depends-on", "blocking-issue-test")
+	res := r.run(complete("new", "depends-on-test", "--depends-on", "blocking-issue-test")...)
 
 	equal(t, 0, res.exit)
 	equal(t, "", res.error)

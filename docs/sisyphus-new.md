@@ -35,7 +35,14 @@ error that gives the command to use instead.
 | `--depends-on` | none | Issues that must close first, comma-separated or with the flag more than once. See [[sisyphus-depends-on]]. |
 | `-d`, `--deferred-from` | none | The issue or bookmark that deferred this work. |
 | `--remote` | none | The URL of an external ticket. See [[sisyphus-remote]]. |
-| `--context` | none | Text that replaces the Context section's placeholder. A template without a Context section makes it an error. |
+| `--start` | off | Start the issue at once: the state is `in-progress`, with the claim and the rules of [[sisyphus-start]]. Cannot be used with another `--state`. |
+| `--summary` | none | The text of the Summary section. |
+| `--context` | none | The text of the Context section. |
+| `--criteria` | none | One acceptance criterion: an item `- [ ] <text>` of the Acceptance criteria section. Repeat the flag for each criterion, in order. More lines of the text go below the item, indented, for example a `check:` line. |
+| `--out-of-scope` | none | The text of the Out of scope section. |
+| `--notes` | none | The text of the Notes section. |
+| `-m`, `--message` | none | With `--state closed`: the text of the Resolution section, as [[sisyphus-close]] `-m` writes it. Without `--state closed`, it is an error. |
+| `--body` | none | The whole body of the issue, from a file, or from standard input with `-`, in place of the body of the template. Cannot be used with the section flags. |
 | `--metadata` | none | `key=value` notes. Repeat the flag, or separate pairs with commas. |
 | `--json` | Print the changed issue as JSON, as [[sisyphus-show]] `--json` does, with its path and the warnings. |
 
@@ -52,7 +59,14 @@ error that gives the command to use instead.
 3. Copies `issues/TEMPLATE.md` from the repo, drops its instruction comments (the `#` lines at the
    top of the frontmatter) and the comment after the value of each field, and fills in the fields.
 4. Sets `created` to today and, for a closed issue, `closed` to today.
-5. Replaces `# <Title>` in the body with the title, and the Context placeholder with `--context`.
+5. Replaces `# <Title>` in the body with the title, and the text of each section with the text of
+   its flag: `--summary`, `--context`, `--criteria`, `--out-of-scope`, `--notes`, and `-m` for the
+   Resolution. A template without the section of a flag makes the flag an error. The text cannot
+   have a heading that would split the section, as in [[sisyphus-edit]].
+   With `--state closed` and the resolution `completed`, the `--criteria` items are checked: `- [x]`.
+   `--body` replaces the whole body instead. It must have at least one `## ` section of the template,
+   so that `edit` and `close` still find their sections. Without a `# ` heading, sisyphus adds one
+   with the title; a `# ` heading in the body gets the title.
 6. Writes the file to `issues/<state>/<name>.md`, and creates its subdirectories.
 
 Value details:
@@ -78,6 +92,10 @@ The path of the new file, for example `issues/open/fix-login-bug.md`.
 
 Warnings:
 
+- The issue has no tags. The warning names the built-in tags.
+- The Summary, the Context, or the Acceptance criteria still hold only template text. The warning
+  names the sections and their flags. Fill a section later with
+  `sisyphus edit <name> <section> "<text>"`, or add to it with `--append`.
 - The issue is in-progress but has no bookmark (only in a jj repo: a `.jj` directory at the root).
 - The issue is in-progress, but some of its `depends-on` issues are not closed. The warning names
   them. The issue still starts.
@@ -93,6 +111,9 @@ sisyphus new web/auth/fix-session-expiry --tags bug   # issues/open/web/auth/fix
 sisyphus new add-dark-mode --title "Add a dark mode" --tags feature,ui --effort large
 sisyphus new split-login-form --parent add-dark-mode --depends-on fix-login-bug
 sisyphus new retry-backoff --state in-progress --bookmark ai/retry-backoff --owner alice
+sisyphus new retry-backoff --start --owner alice --summary "Retry with a backoff." --criteria "A failed call retries."
+sisyphus new --title "Fix the crash on an empty cache" --tags bug --state closed --owner alice --summary "Do not crash on an empty cache." --criteria "An empty cache gives an empty list." -m "Return early."   # work that is already done
+sisyphus new add-export --tags feature --body issue-body.md
 sisyphus new "$(sisyphus slug "Crash when the cache is empty")" --tags bug \
   --remote https://github.com/acme/widgets/issues/42 --context "Steps to reproduce: ..."
 ```

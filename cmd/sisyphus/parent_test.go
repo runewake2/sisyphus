@@ -20,7 +20,7 @@ func TestParentNewWritesTheParentAsAQuotedWikilink(t *testing.T) {
 			r := newTestRepo(t)
 			r.mustRun("new", "parent-issue-test")
 
-			res := r.run("new", "child-issue-test", "--parent", reference)
+			res := r.run(complete("new", "child-issue-test", "--parent", reference)...)
 
 			equal(t, 0, res.exit)
 			equal(t, "", res.error)

@@ -16,7 +16,6 @@ func TestNewCreatesAnOpenIssueFromTheTemplate(t *testing.T) {
 	res := r.run("new", "retry-backoff")
 
 	equal(t, 0, res.exit)
-	equal(t, "", res.error)
 	equal(t, "issues/open/retry-backoff.md", strings.TrimSpace(res.output))
 	doc := r.frontmatter("issues/open/retry-backoff.md")
 	equal(t, "Retry backoff", doc.Get("title"))
@@ -180,7 +179,7 @@ func TestNewWarnsWhenOtherFilesHaveTheSameFileName(t *testing.T) {
 func TestNewDefaultsAClosedIssueToCompleted(t *testing.T) {
 	r := newTestRepo(t)
 
-	res := r.run("new", "closed-issue-test", "--state", "closed")
+	res := r.run(complete("new", "closed-issue-test", "--state", "closed")...)
 
 	equal(t, 0, res.exit)
 	equal(t, "", res.error)
@@ -224,7 +223,7 @@ func TestNewWarnsWhenAnInProgressIssueHasNoBookmark(t *testing.T) {
 func TestNewDoesNotWarnWhenAnInProgressIssueHasABookmark(t *testing.T) {
 	r := newTestRepo(t)
 
-	res := r.run("new", "started-issue-test", "--state", "in-progress", "--bookmark", "ai/work", "--owner", "alice")
+	res := r.run(complete("new", "started-issue-test", "--state", "in-progress", "--bookmark", "ai/work", "--owner", "alice")...)
 
 	equal(t, 0, res.exit)
 	equal(t, "", res.error)
@@ -234,7 +233,7 @@ func TestNewDoesNotWarnWhenAnInProgressIssueHasABookmark(t *testing.T) {
 func TestNewSetsContextReplacingThePlaceholder(t *testing.T) {
 	r := newTestRepo(t)
 
-	res := r.run("new", "context-test", "--context", "Steps to reproduce: click the button twice.")
+	res := r.run(complete("new", "context-test", "--context", "Steps to reproduce: click the button twice.")...)
 
 	equal(t, 0, res.exit)
 	equal(t, "", res.error)
@@ -248,7 +247,7 @@ func TestNewContextNeedsAContextSectionInTheTemplate(t *testing.T) {
 	r := newTestRepo(t)
 	r.write("issues/TEMPLATE.md", strings.Replace(r.read("issues/TEMPLATE.md"), "## Context", "## Background", 1))
 
-	res := r.run("new", "context-test", "--context", "Steps to reproduce: click the button twice.")
+	res := r.run(complete("new", "context-test", "--context", "Steps to reproduce: click the button twice.")...)
 
 	equal(t, 1, res.exit)
 	contains(t, res.error, "issues/TEMPLATE.md has no Context section. Its sections are: Summary, Background,")
@@ -356,8 +355,8 @@ func TestNewWarnsWhenDeferredFromNamesNoIssue(t *testing.T) {
 
 	contains(t, byName.error, "--deferred-from names no issue: 'no-such-issue'")
 	contains(t, byLink.error, "--deferred-from names no issue: 'no-such-issue'")
-	equal(t, "", r.mustRun("new", "from-issue-test", "--deferred-from", "real-issue-test").error)
-	equal(t, "", r.mustRun("new", "from-bookmark-test", "--deferred-from", "ai/some-work").error)
+	equal(t, "", r.mustRun(complete("new", "from-issue-test", "--deferred-from", "real-issue-test")...).error)
+	equal(t, "", r.mustRun(complete("new", "from-bookmark-test", "--deferred-from", "ai/some-work")...).error)
 }
 
 func TestNewMakesTheNameFromTheTitle(t *testing.T) {

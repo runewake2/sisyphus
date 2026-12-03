@@ -52,8 +52,25 @@ type newOptions struct {
 	title, bookmark, deferredFrom, parent           *string
 	owner, approver, workspace                      *string
 	remote, context                                 *string
-	dependsOn                                       []string
+	summary, outOfScope, notes, message, body       *string
+	criteria, dependsOn                             []string
 	metadata                                        map[string]string
+}
+
+// newSections are the sections of the template that a flag of new fills, in the order of the template.
+var newSections = []struct{ flag, heading string }{
+	{"--summary", "Summary"},
+	{"--context", "Context"},
+	{"--out-of-scope", "Out of scope"},
+	{"--notes", "Notes"},
+}
+
+// requiredSections are the sections that an issue needs before work can start. new warns when one
+// of them still holds the template text.
+var requiredSections = []struct{ flag, heading string }{
+	{"--summary", "Summary"},
+	{"--context", "Context"},
+	{"--criteria", "Acceptance criteria"},
 }
 
 // warnOpenDependencies warns when an issue is in progress while some of its depends-on issues are
@@ -242,13 +259,13 @@ func newIssue(root string, o newOptions, warnings io.Writer) (string, error) {
 			doc.Body[i] = "# " + title
 		}
 	}
-	if o.context != nil {
-		replaced, ok := markdown.ReplaceSection(doc.Body, "Context", strings.Split(*o.context, "\n"))
-		if !ok {
-			return "", fmt.Errorf("--context fills the Context section, but issues/TEMPLATE.md has no Context section. Its sections are: %s.", strings.Join(sectionNames(doc.Body), ", "))
-		}
-		doc.Body = replaced
+	if err := fillBody(doc, o, title, resolution); err != nil {
+		return "", err
 	}
+	if strings.TrimSpace(o.tags) == "" {
+		warn(warnings, fmt.Sprintf("Issue '%s' has no tags. Give --tags, for example --tags %s.", o.name, strings.Join(builtinTags, " or --tags ")))
+	}
+	warnTemplateSections(doc, o.name, warnings)
 
 	claims := openClaims(root)
 	if o.state == "in-progress" {
@@ -533,6 +550,133 @@ func setRemote(root, reference string, remote *string, warnings io.Writer) (stri
 		return "", err
 	}
 	return relative(root, issue.Path), nil
+}
+
+// fillBody puts the text of the flags of new into the body of doc: the whole body from --body, or
+// the text of each section flag in place of the template text of its section.
+func fillBody(doc *issuefile.Document, o newOptions, title, resolution string) error {
+	sectionFlags := o.context != nil || o.summary != nil || o.outOfScope != nil || o.notes != nil || len(o.criteria) > 0
+	if o.body != nil {
+		if sectionFlags {
+			return errors.New("--body gives the whole body, so it cannot be used with --summary, --context, --criteria, --out-of-scope, or --notes.")
+		}
+		body, err := newBody(doc.Body, *o.body, title)
+		if err != nil {
+			return err
+		}
+		doc.Body = body
+	}
+	for _, section := range newSections {
+		var text *string
+		switch section.heading {
+		case "Summary":
+			text = o.summary
+		case "Context":
+			text = o.context
+		case "Out of scope":
+			text = o.outOfScope
+		case "Notes":
+			text = o.notes
+		}
+		if text != nil {
+			if err := fillSection(doc, section.flag, section.heading, *text); err != nil {
+				return err
+			}
+		}
+	}
+	if len(o.criteria) > 0 {
+		box := "- [ ] "
+		if o.state == "closed" && resolution == "completed" {
+			box = "- [x] "
+		}
+		var items []string
+		for _, criterion := range o.criteria {
+			lines := markdown.SplitLines(strings.TrimSpace(criterion))
+			if len(lines) == 0 {
+				return errors.New("--criteria is empty. Give the text of the condition.")
+			}
+			items = append(items, box+lines[0])
+			for _, line := range lines[1:] {
+				items = append(items, "  "+strings.TrimSpace(line))
+			}
+		}
+		if err := fillSection(doc, "--criteria", "Acceptance criteria", strings.Join(items, "\n")); err != nil {
+			return err
+		}
+	}
+	if o.message != nil {
+		if o.state != "closed" {
+			return errors.New("--message is the text of the Resolution section, so it needs --state closed.")
+		}
+		if err := fillSection(doc, "--message", "Resolution", *o.message); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// fillSection replaces the section heading of a new issue with text, with the checks of sisyphus
+// edit. A template without the section makes flag an error.
+func fillSection(doc *issuefile.Document, flag, heading, text string) error {
+	if _, ok := markdown.Section(doc.Body, heading); !ok {
+		return fmt.Errorf("%s fills the %s section, but issues/TEMPLATE.md has no %s section. Its sections are: %s.", flag, heading, heading, strings.Join(sectionNames(doc.Body), ", "))
+	}
+	return setSection(doc, "", heading, text, false)
+}
+
+// newBody returns text as the body of a new issue in place of the template body. text must have at
+// least one section of the template, so that the commands that change a section still work. Without
+// a "# " heading, the body gets one with the title.
+func newBody(template []string, text, title string) ([]string, error) {
+	lines := markdown.SplitLines(strings.TrimSpace(text))
+	known := sectionNames(template)
+	found := false
+	hasTitle := false
+	for _, index := range markdown.OutsideCodeFences(lines) {
+		match := markdown.HeadingPattern.FindStringSubmatch(lines[index])
+		if match == nil {
+			continue
+		}
+		if markdown.HeadingLevel(lines[index]) == 1 {
+			hasTitle = true
+		}
+		for _, name := range known {
+			if strings.EqualFold(match[1], name) {
+				found = true
+			}
+		}
+	}
+	if !found {
+		return nil, fmt.Errorf("--body has none of the sections of issues/TEMPLATE.md: %s. Give the sections as \"## <section>\" headings.", strings.Join(known, ", "))
+	}
+	body := []string{""}
+	if !hasTitle {
+		body = append(body, "# "+title, "")
+	}
+	body = append(body, lines...)
+	if hasTitle {
+		doc := &issuefile.Document{Body: body}
+		setTitleHeading(doc, title)
+		body = doc.Body
+	}
+	return body, nil
+}
+
+// warnTemplateSections warns when a section that work needs still holds the template text, and names
+// the flags and the edit command that fill it.
+func warnTemplateSections(doc *issuefile.Document, name string, warnings io.Writer) {
+	var headings, flags []string
+	for _, section := range requiredSections {
+		if lines, ok := markdown.Section(doc.Body, section.heading); ok && isTemplateText(lines) {
+			headings = append(headings, section.heading)
+			flags = append(flags, section.flag)
+		}
+	}
+	if len(headings) == 0 {
+		return
+	}
+	warn(warnings, fmt.Sprintf("Issue '%s' has only template text in: %s. Give %s, or fill each section later with: sisyphus edit %s <section> \"<text>\"",
+		name, strings.Join(headings, ", "), strings.Join(flags, ", "), name))
 }
 
 // editSection replaces the text of the section named heading in an issue's body, or with appendText adds

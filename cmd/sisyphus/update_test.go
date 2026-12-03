@@ -562,7 +562,7 @@ func TestNoBookmarkWarningInARepoWithoutJJ(t *testing.T) {
 	r.mustRun("new", "fix-login-bug")
 
 	equal(t, "", r.mustRun("update", "fix-login-bug", "in-progress", "--owner", "alice").error)
-	equal(t, "", r.mustRun("new", "other-issue-test", "--state", "in-progress", "--owner", "alice").error)
+	equal(t, "", r.mustRun(complete("new", "other-issue-test", "--state", "in-progress", "--owner", "alice")...).error)
 }
 
 func TestCommandsWorkWithATemplateWithoutTheJJFields(t *testing.T) {

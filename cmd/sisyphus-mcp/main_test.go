@@ -101,6 +101,46 @@ func callToolExpectingError(t *testing.T, session *mcp.ClientSession, name strin
 	return text.String()
 }
 
+func TestNewFillsTheSectionsOfTheIssue(t *testing.T) {
+	session := connectedSession(t)
+	dir := t.TempDir()
+	callTool(t, session, "sisyphus_init", map[string]any{"dir": dir})
+
+	created := callTool(t, session, "sisyphus_new", map[string]any{
+		"dir": dir, "name": "fix-login-bug", "tags": "bug",
+		"summary": "Fix the login.", "context": "The login fails.",
+		"criteria":   []string{"- The login works, with a comma.", "The docs tell about it."},
+		"outOfScope": "- Logout.",
+	})
+	if created != "issues/open/fix-login-bug.md" {
+		t.Errorf("want only the path, with no warning, got %q", created)
+	}
+	content, err := os.ReadFile(filepath.Join(dir, "issues", "open", "fix-login-bug.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Fix the login.", "The login fails.", "- [ ] - The login works, with a comma.\n- [ ] The docs tell about it.", "- Logout."} {
+		if !strings.Contains(string(content), want) {
+			t.Errorf("the issue has no %q:\n%s", want, content)
+		}
+	}
+
+	body := callTool(t, session, "sisyphus_new", map[string]any{
+		"dir": dir, "name": "done-work", "tags": "bug", "state": "closed", "message": "Done.",
+		"body": "## Summary\n\nFrom the body.\n\n## Resolution\n\nDone.\n",
+	})
+	if body != "issues/closed/done-work.md" {
+		t.Errorf("want only the path, got %q", body)
+	}
+	content, err = os.ReadFile(filepath.Join(dir, "issues", "closed", "done-work.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), "From the body.") {
+		t.Errorf("the issue has not the body:\n%s", content)
+	}
+}
+
 func TestToolsCreateShowListSearchGraph(t *testing.T) {
 	session := connectedSession(t)
 	dir := t.TempDir()
@@ -685,7 +725,7 @@ func TestTheToolsActOnTheDirectoryOfTheServer(t *testing.T) {
 	callTool(t, session, "sisyphus_init", map[string]any{})
 	created := callTool(t, session, "sisyphus_new", map[string]any{"title": "Fix the login bug"})
 
-	if created != "issues/open/fix-login-bug.md" {
+	if !strings.HasPrefix(created, "issues/open/fix-login-bug.md\n") {
 		t.Errorf("got %q", created)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "issues", "open", "fix-login-bug.md")); err != nil {

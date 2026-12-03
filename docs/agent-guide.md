@@ -48,10 +48,11 @@ warnings.
    ```
 
    Never run `sisyphus edit <name>` without a section: it opens an editor and waits.
-5. For work that you find but that is out of scope, create an issue:
+5. For work that you find but that is out of scope, create an issue, and fill its sections in the
+   same command:
 
    ```sh
-   sisyphus new --title "<title>" --deferred-from <name>
+   sisyphus new --title "<title>" --deferred-from <name> --tags <tag> --summary "<text>" --context "<text>" --criteria "<condition>"
    ```
 
    Write acceptance criteria that a command can decide, and put the command on a check line
