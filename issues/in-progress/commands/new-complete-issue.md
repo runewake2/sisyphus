@@ -1,17 +1,17 @@
 ---
 title: "Make a complete issue with one new command"
-state: open            # open | in-progress | closed. Must match the directory of the file.
+state: in-progress     # open | in-progress | closed. Must match the directory of the file.
 resolution:            # completed | abandoned. Set this only when state is closed.
 priority: high         # critical | high | medium | low
 effort: medium         # small | medium | large | x-large
 tags: [feature, new]   # The components that the work touches, for example [widget-scheduler, plan]
 created: 2026-11-30
 closed:                # YYYY-MM-DD. Set this only when state is closed.
-owner:                 # The person or agent working on the issue. Cleared when the issue returns to open.
+owner: corp-3c/new-fills-every-section # The person or agent working on the issue. Cleared when the issue returns to open.
 approver:              # The person or agent who accepts the issue when it closes.
-bookmark:              # samw/ai/<workspace-name> of the agent that does the work. Set this when work starts.
-workspaces: []         # jj workspaces where local work on the issue has happened, for example [sisyphus-move-commands].
-metadata: {}           # Optional. Arbitrary key-value notes, for example an AI agent session id to resume work with context: {session-id: "abc123"}.
+bookmark: samw/ai/new-fills-every-section # samw/ai/<workspace-name> of the agent that does the work. Set this when work starts.
+workspaces: [new-fills-every-section] # jj workspaces where local work on the issue has happened, for example [sisyphus-move-commands].
+metadata: {session-id: "c6228505-7982-4852-b893-9f60823a5d5b"} # Optional. Arbitrary key-value notes, for example an AI agent session id to resume work with context: {session-id: "abc123"}.
 deferred-from:         # Optional. The issue (as a quoted wikilink) or bookmark that deferred this work.
 parent:                # Optional. The parent issue (as a quoted wikilink), if this issue is a sub-issue.
 depends-on: []           # Optional. Issues (as quoted wikilinks) that must close before this one can start, for example `["[[faster-startup]]"]`.
@@ -71,5 +71,7 @@ Feedback from an agent in another project (disc-ripper), 2026-11-30.
 - 2026-11-30: a third request, from an agent in another project (voxelvr). It hit "unknown flag: --summary", rewrote the Markdown with Python scripts, and learned of `edit <name> resolution` only from a warning of `close`. Each of its issues was made and closed within a minute, after the work, so that the issue landed in the same jj change. It proposed `sisyphus log` or `new --closed --resolution` for this record; `new --state closed -m` of this issue is that form, and it must run the checks of [[lint-template-placeholders]].
 
 - 2026-11-30: Claude, in this repo, filed about 30 issues with a script that replaced the body after the frontmatter, because `new` takes no body. A body from standard input is the simplest form for an agent that has the whole text.
+
+2026-12-03: started by corp-3c/new-fills-every-section. This issue also covers new-fills-every-section, a request from a tracker on another machine: new must warn when it leaves the Summary, the Context, or the Acceptance criteria with template text.
 
 ## Resolution
